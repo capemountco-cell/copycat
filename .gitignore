@@ -11,3 +11,4 @@ Payload/
 *.ipa
 *.xcresult
 .DS_Store
+dist/
