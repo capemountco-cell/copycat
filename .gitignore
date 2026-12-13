@@ -1,1 +1,11 @@
 node_modules/
+# Xcode
+*.xcodeproj/
+build/
+DerivedData/
+*.ipa
+*.dmg
+xcuserdata/
+.DS_Store
+Copycat/Info.plist
+CopycatWidget/Info.plist
