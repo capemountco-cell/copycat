@@ -16,7 +16,7 @@ final class ImageStore {
     /// Writes image data and returns the generated filename.
     func save(_ data: Data, fileExtension: String = "jpg") throws -> String {
         let name = "\(UUID().uuidString).\(fileExtension)"
-        try data.write(to: url(for: name), options: [.atomic, .completeFileProtection])
+        try data.write(to: url(for: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         return name
     }
 

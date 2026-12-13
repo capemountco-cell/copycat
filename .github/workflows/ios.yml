@@ -67,6 +67,12 @@ jobs:
           test -d "$APP"
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
+          # Ad-hoc sign with entitlements so Sideloadly can see the App Group the widget needs.
+          PAYLOAD_APP=build/ipa/Payload/Copycat.app
+          test -d "$PAYLOAD_APP/PlugIns/CopycatWidget.appex"
+          codesign -f -s - --entitlements CopycatWidget/CopycatWidget.entitlements "$PAYLOAD_APP/PlugIns/CopycatWidget.appex"
+          codesign -f -s - --entitlements Copycat/Copycat.entitlements "$PAYLOAD_APP"
+          codesign -d --entitlements - "$PAYLOAD_APP" || true
           (cd build/ipa && zip -qry ../Copycat.ipa Payload)
           ls -lh build/Copycat.ipa
 

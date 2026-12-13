@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// The app's single source of truth for clips and categories. Saves after every change.
 @Observable
@@ -12,6 +13,7 @@ final class ClipStore {
     @ObservationIgnored let images: ImageStore
     @ObservationIgnored private let scheduler: ReminderScheduler?
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored var reloadsWidgets = false
 
     init(storage: LibraryPersisting, images: ImageStore, scheduler: ReminderScheduler?, now: @escaping () -> Date = Date.init) {
         self.storage = storage
@@ -23,11 +25,13 @@ final class ClipStore {
 
     static func live() -> ClipStore {
         let dir = FileLibraryStorage.defaultDirectory()
-        return ClipStore(
+        let store = ClipStore(
             storage: FileLibraryStorage(directory: dir),
-            images: ImageStore(directory: dir.appendingPathComponent("Images", isDirectory: true)),
+            images: ImageStore(directory: AppGroup.imagesDirectory),
             scheduler: ReminderScheduler(center: SystemNotificationCenter())
         )
+        store.reloadsWidgets = true
+        return store
     }
 
     // MARK: Loading & saving
@@ -51,6 +55,7 @@ final class ClipStore {
         do {
             try storage.save(LibrarySnapshot(clips: clips, categories: categories))
             lastError = nil
+            if reloadsWidgets { WidgetCenter.shared.reloadAllTimelines() }
         } catch {
             lastError = "Couldn't save: \(error.localizedDescription)"
         }
@@ -146,6 +151,17 @@ final class ClipStore {
             }
         }
         if changed { persist() }
+    }
+
+    /// Applies copies made from the Home Screen widget (for Recent ordering and copy counts).
+    func applyWidgetCopies(_ entries: [WidgetCopyLog.Entry]) {
+        guard !entries.isEmpty else { return }
+        for entry in entries {
+            guard let index = clips.firstIndex(where: { $0.id == entry.clipID }) else { continue }
+            clips[index].copyCount += 1
+            clips[index].lastCopiedAt = max(clips[index].lastCopiedAt ?? .distantPast, entry.date)
+        }
+        persist()
     }
 
     func removeTag(_ tag: String) {

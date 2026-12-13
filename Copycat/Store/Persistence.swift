@@ -12,7 +12,7 @@ protocol LibraryPersisting {
     func save(_ snapshot: LibrarySnapshot) throws
 }
 
-/// Saves the library as JSON in the app's Application Support directory (on device only).
+/// Saves the library as JSON in the shared App Group container (on device only), readable by the widget.
 final class FileLibraryStorage: LibraryPersisting {
     let fileURL: URL
 
@@ -22,9 +22,7 @@ final class FileLibraryStorage: LibraryPersisting {
     }
 
     static func defaultDirectory() -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("Copycat", isDirectory: true)
+        AppGroup.libraryDirectory
     }
 
     static func encoder() -> JSONEncoder {
@@ -48,7 +46,7 @@ final class FileLibraryStorage: LibraryPersisting {
 
     func save(_ snapshot: LibrarySnapshot) throws {
         let data = try Self.encoder().encode(snapshot)
-        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
 

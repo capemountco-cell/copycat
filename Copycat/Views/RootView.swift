@@ -38,12 +38,38 @@ struct RootView: View {
         }
         .onAppear {
             store.pruneExpiredReminders()
+            store.applyWidgetCopies(WidgetCopyLog.drain())
             handleRoutes()
         }
+        .onOpenURL { url in handle(url) }
         .onChange(of: router.pendingClipID) { _, _ in handleRoutes() }
         .onChange(of: router.pendingCopyClipID) { _, _ in handleRoutes() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.pruneExpiredReminders() }
+            if phase == .active {
+                store.pruneExpiredReminders()
+                store.applyWidgetCopies(WidgetCopyLog.drain())
+            }
+        }
+    }
+
+    /// copycat://clip/<id> opens a clip, copycat://new starts a new one, copycat://paste saves the clipboard.
+    private func handle(_ url: URL) {
+        guard url.scheme == "copycat" else { return }
+        switch url.host {
+        case "clip":
+            if let id = UUID(uuidString: url.lastPathComponent), store.clip(id: id) != nil {
+                app.editor = nil
+                app.detail = ClipRef(id: id)
+            }
+        case "new":
+            app.detail = nil
+            app.selectedTab = .home
+            app.newClip()
+        case "paste":
+            app.selectedTab = .home
+            app.pasteFromClipboard(store: store)
+        default:
+            app.selectedTab = .home
         }
     }
 

@@ -166,3 +166,14 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(center.removed.count, 2)
     }
 }
+
+final class WidgetCopyApplyTests: XCTestCase {
+    func testApplyWidgetCopiesUpdatesCounts() {
+        let store = ClipStore(storage: MemoryLibraryStorage(), images: ImageStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), scheduler: nil)
+        let clip = store.add(Clip(title: "x", content: "x", kind: .text))
+        let when = Date().addingTimeInterval(100)
+        store.applyWidgetCopies([.init(clipID: clip.id, date: when), .init(clipID: UUID(), date: when)])
+        XCTAssertEqual(store.clip(id: clip.id)?.copyCount, 1)
+        XCTAssertEqual(store.clip(id: clip.id)?.lastCopiedAt, when)
+    }
+}

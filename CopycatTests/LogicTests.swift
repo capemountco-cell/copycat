@@ -193,3 +193,35 @@ final class SearchEngineTests: XCTestCase {
         XCTAssertEqual(results("", .recent), ["Café wifi", "Email signature", "Team standup link"])
     }
 }
+
+final class WidgetSupportTests: XCTestCase {
+    func testWidgetClipsPinnedFirstAndLimited() {
+        let cat = Category(name: "Email", emoji: "✉️", color: .purple)
+        var a = Clip(title: "A", content: "line1\nline2", kind: .text, categoryID: cat.id)
+        a.updatedAt = Date(timeIntervalSince1970: 300)
+        var b = Clip(title: "B", content: "", kind: .image, isPinned: true)
+        b.updatedAt = Date(timeIntervalSince1970: 100)
+        var c = Clip(title: "C", content: "x", kind: .text)
+        c.updatedAt = Date(timeIntervalSince1970: 200)
+        let snapshot = LibrarySnapshot(clips: [a, b, c], categories: [cat])
+
+        let clips = WidgetClip.make(from: snapshot, limit: 2)
+        XCTAssertEqual(clips.map(\.title), ["B", "A"])
+        XCTAssertEqual(clips[0].subtitle, "Image")
+        XCTAssertEqual(clips[1].subtitle, "line1 line2")
+        XCTAssertEqual(clips[1].color, .purple)
+        XCTAssertTrue(WidgetClip.make(from: snapshot, limit: 0).isEmpty)
+    }
+
+    func testCopyLogRecordsAndDrains() {
+        let suite = "copycat-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        WidgetCopyLog.record(id, at: Date(timeIntervalSince1970: 10), defaults: defaults)
+        WidgetCopyLog.record(id, at: Date(timeIntervalSince1970: 20), defaults: defaults)
+        XCTAssertEqual(WidgetCopyLog.last(defaults: defaults)?.date, Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(WidgetCopyLog.drain(defaults: defaults).count, 2)
+        XCTAssertTrue(WidgetCopyLog.drain(defaults: defaults).isEmpty)
+    }
+}
