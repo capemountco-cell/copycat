@@ -161,11 +161,15 @@ struct ToastView: View {
             .background(Palette.text, in: Capsule())
             .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
             .accessibilityAddTraits(.updatesFrequently)
-        case .undo(let id):
+        case .undo(let id), .saved(let id):
             HStack {
                 Text(toast.text).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text)
                 Spacer()
-                Button("Undo") { withAnimation { model.undoDelete(id) } }
+                Button("Undo") {
+                    withAnimation {
+                        if case .saved = toast.style { model.undoSave(id) } else { model.undoDelete(id) }
+                    }
+                }
                     .buttonStyle(PrimaryButtonStyle(height: 38))
                     .frame(width: 84)
             }

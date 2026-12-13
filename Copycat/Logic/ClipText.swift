@@ -61,6 +61,36 @@ enum ClipText {
         return nil
     }
 
+    /// Number of lines, ignoring blank lines at the start and end.
+    static func lineCount(_ text: String) -> Int {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return 0 }
+        return trimmed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
+    }
+
+    static func plural(_ count: Int, _ word: String) -> String {
+        "\(count) \(word)\(count == 1 ? "" : "s")"
+    }
+
+    /// Short length hint for a collapsed row: "6 lines", "Link", "Image".
+    static func lengthHint(content: String, kind: ClipKind) -> String {
+        switch kind {
+        case .image: return "Image"
+        case .link: return "Link"
+        case .text: return plural(max(lineCount(content), 1), "line")
+        }
+    }
+
+    /// Footer of an expanded row: "6 lines · 204 characters".
+    static func sizeSummary(content: String, kind: ClipKind) -> String {
+        let characters = content.trimmingCharacters(in: .whitespacesAndNewlines).count
+        switch kind {
+        case .image: return "Image"
+        case .link: return "Link · " + plural(characters, "character")
+        case .text: return plural(max(lineCount(content), 1), "line") + " · " + plural(characters, "character")
+        }
+    }
+
     static func looksLikeLink(_ text: String) -> Bool { normalizedURL(text) != nil }
 
     /// Case- and accent-insensitive match on every word of the query.

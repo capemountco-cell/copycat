@@ -65,4 +65,24 @@ final class ClipTextTests: XCTestCase {
         XCTAssertNil(DeepLink(url: URL(string: "copycat://clip/not-a-uuid")!))
         XCTAssertNil(DeepLink(url: URL(string: "https://example.com")!))
     }
+
+    func testLineCountIgnoresBlankEdges() {
+        XCTAssertEqual(ClipText.lineCount(""), 0)
+        XCTAssertEqual(ClipText.lineCount("one"), 1)
+        XCTAssertEqual(ClipText.lineCount("\n\none\ntwo\n\nthree\n\n"), 4)
+    }
+
+    func testLengthHint() {
+        XCTAssertEqual(ClipText.lengthHint(content: "a\nb\nc", kind: .text), "3 lines")
+        XCTAssertEqual(ClipText.lengthHint(content: "a", kind: .text), "1 line")
+        XCTAssertEqual(ClipText.lengthHint(content: "", kind: .text), "1 line")
+        XCTAssertEqual(ClipText.lengthHint(content: "https://a.com", kind: .link), "Link")
+        XCTAssertEqual(ClipText.lengthHint(content: "", kind: .image), "Image")
+    }
+
+    func testSizeSummary() {
+        XCTAssertEqual(ClipText.sizeSummary(content: "ab\ncd", kind: .text), "2 lines · 5 characters")
+        XCTAssertEqual(ClipText.sizeSummary(content: "x", kind: .text), "1 line · 1 character")
+        XCTAssertEqual(ClipText.sizeSummary(content: "https://a.com", kind: .link), "Link · 13 characters")
+    }
 }

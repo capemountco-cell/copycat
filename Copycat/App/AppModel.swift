@@ -19,7 +19,7 @@ enum AppSheet: Identifiable {
 }
 
 struct Toast: Identifiable, Equatable {
-    enum Style: Equatable { case copied, undo(UUID), message }
+    enum Style: Equatable { case copied, undo(UUID), saved(UUID), message }
     let id = UUID()
     var text: String
     var style: Style
@@ -40,6 +40,8 @@ final class AppModel {
     var syncState: SyncState = .idle
     var clipboardKind: ClipKind?
     var copiedID: UUID?
+    /// The one clip row shown expanded on Home, if any.
+    var expandedID: UUID?
     @ObservationIgnored private var copiedTask: Task<Void, Never>?
 
     @ObservationIgnored let math = ReminderMath()
@@ -111,7 +113,22 @@ final class AppModel {
         clipboardKind = nil
         didChange()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        show(Toast(text: "Saved", style: .message))
+        show(Toast(text: "Saved to Clips", style: .saved(clip.id)))
+    }
+
+    /// Undo for "Saved to Clips": removes the clip and lets the clipboard be pasted again.
+    func undoSave(_ id: UUID) {
+        guard let clip = clip(id) else { return }
+        clip.deletedAt = .now
+        clip.touch()
+        didChange()
+        ownChangeCount = -1
+        refreshClipboard()
+        toast = nil
+    }
+
+    func toggleExpanded(_ clip: Clip) {
+        expandedID = expandedID == clip.id ? nil : clip.id
     }
 
     func saveGeneralPasteboard() {
@@ -261,7 +278,12 @@ final class AppModel {
     func show(_ toast: Toast) {
         self.toast = toast
         toastTask?.cancel()
-        let seconds: UInt64 = { if case .undo = toast.style { return 4 } else { return 2 } }()
+        let seconds: UInt64 = {
+            switch toast.style {
+            case .undo, .saved: return 4
+            case .copied, .message: return 2
+            }
+        }()
         toastTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             guard !Task.isCancelled else { return }

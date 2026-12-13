@@ -20,7 +20,7 @@ struct RootView: View {
         }
         .toolbarBackground(Palette.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .toastOverlay(model.sheet == nil ? model.toast : nil, bottom: 64)
+        .toastOverlay(model.sheet == nil ? model.toast : nil, bottom: model.tab == .clips ? 64 + HomeView.pasteBarHeight : 64)
         .sheet(item: $model.sheet) { sheet in
             Group {
                 switch sheet {
