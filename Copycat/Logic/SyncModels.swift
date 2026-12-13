@@ -14,6 +14,7 @@ struct ClipPayload: Codable, Equatable {
     var hasImage: Bool
     /// Optional so payloads from older versions still decode.
     var highlighted: Bool?
+    var sensitivity: String?
 }
 
 struct CategoryPayload: Codable, Equatable {

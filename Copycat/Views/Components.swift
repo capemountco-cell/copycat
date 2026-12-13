@@ -32,6 +32,8 @@ struct CircleIconButton: View {
     var symbol: String
     var label: String
     var filled = false
+    var size: CGFloat = 44
+    var background: Color = Palette.raised
     var action: () -> Void
 
     var body: some View {
@@ -39,8 +41,8 @@ struct CircleIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(filled ? .black : Palette.text)
-                .frame(width: 44, height: 44)
-                .background(filled ? Palette.text : Palette.raised, in: Circle())
+                .frame(width: size, height: size)
+                .background(filled ? Palette.text : background, in: Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)

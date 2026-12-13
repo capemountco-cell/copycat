@@ -10,6 +10,8 @@ enum Palette {
     static let surface = Color(hex: 0x121214)
     static let raised = Color(hex: 0x1C1C1F)
     static let sheet = Color(hex: 0x0A0A0B)
+    /// The darker well inside an open card.
+    static let inset = Color(hex: 0x0E0E10)
     static let line = Color.white.opacity(0.08)
     static let text = Color(hex: 0xFAFAFA)
     static let body = Color(hex: 0xE4E4E7)

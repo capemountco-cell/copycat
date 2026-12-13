@@ -45,14 +45,14 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .plainRow(top: 40, bottom: 0)
             } else if searching {
-                section("Results", rows: visible)
+                section("Results", rows: visible, hint: "Tap a row to expand")
             } else {
                 if !pinned.isEmpty { section("Pinned", rows: pinned, pinnedStyle: true) }
-                if !recent.isEmpty { section("Recent", rows: recent, hint: "Swipe right to highlight, left to delete") }
+                if !recent.isEmpty { section("Recent", rows: recent, hint: "Tap a row to expand") }
             }
 
             if !visible.isEmpty {
-                Text("Touch and hold a clip to read all of it")
+                Text("Swipe right to highlight · left to delete · hold to peek")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -126,43 +126,37 @@ struct HomeView: View {
     @ViewBuilder
     private func section(_ title: String, rows: [Clip], hint: String? = nil, pinnedStyle: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            if pinnedStyle {
-                HStack(spacing: 5) {
+            HStack(spacing: 6) {
+                if pinnedStyle {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .rotationEffect(.degrees(45))
-                    Text(title).font(.system(size: 13, weight: .semibold))
                 }
-                .foregroundStyle(Palette.pinned)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-            } else {
-                SectionLabel(text: title)
+                Text(title).font(.system(size: 22, weight: .bold))
             }
+            .foregroundStyle(pinnedStyle ? Palette.pinned : Palette.text)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             Spacer()
-            if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(Palette.muted) }
+            if let hint { Text(hint).font(.system(size: 13)).foregroundStyle(Palette.muted) }
         }
-        .plainRow(top: 28, bottom: 4)
+        .plainRow(top: 22, bottom: 6)
 
         ForEach(rows) { clip in
             ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
-                .listRowSeparator(clip.id == rows.last?.id ? .hidden : .visible, edges: .bottom)
         }
     }
 }
 
-/// One clip in a list. Open by default with a preview of its text; the chevron collapses it.
-/// Touch and hold shows the whole clip. Swipe left to delete, like Mail.
+/// One clip as a card. Collapsed by default; tap the card to open it.
+/// Touch and hold shows the whole clip. Swipe left to delete, right to highlight.
 struct ClipRow: View {
     @Environment(AppModel.self) private var model
     let clip: Clip
     let categoryName: String?
+    @State private var revealed = false
 
-    private var expanded: Bool { !model.collapsedIDs.contains(clip.id) }
-
-    private var preview: String? {
-        ClipText.preview(custom: clip.customTitle, content: clip.content, kind: clip.kind)
-    }
+    private var expanded: Bool { model.expandedIDs.contains(clip.id) }
 
     private var meta: String {
         let when = clip.createdAt.formatted(.relative(presentation: .named))
@@ -170,71 +164,73 @@ struct ClipRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                Button { model.sheet = .detail(clip.id) } label: {
-                    HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { model.toggleExpanded(clip) }
+                } label: {
+                    HStack(spacing: 10) {
                         if clip.kind == .image, let image = clip.uiImage {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: expanded ? 64 : 44, height: expanded ? 64 : 44)
+                                .frame(width: 44, height: 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .accessibilityHidden(true)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
-                            TitleText(title: clip.title, highlighted: clip.highlighted)
-                            if expanded, let preview {
-                                Text(preview)
-                                    .font(.system(size: 15))
-                                    .lineSpacing(2)
-                                    .foregroundStyle(Palette.body)
-                                    .lineLimit(4)
-                                    .padding(.bottom, 2)
-                            }
+                        VStack(alignment: .leading, spacing: 3) {
+                            TitleText(title: clip.listTitle, highlighted: clip.highlighted)
                             HStack(spacing: 8) {
                                 Text(meta).lineLimit(1)
                                 if let reminder = model.reminderLabel(for: clip) {
                                     ReminderBadge(text: reminder)
                                 }
                             }
-                            .font(.system(size: 13))
+                            .font(.system(size: 14))
                             .foregroundStyle(Palette.muted)
                         }
                         Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .accessibilityHidden(true)
                     }
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { model.toggleExpanded(clip) }
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(expanded ? Palette.text : Palette.muted)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? String("Collapse \(clip.title)") : String("Expand \(clip.title)"))
-                .opacity(preview == nil && clip.kind != .image ? 0 : 1)
-                .disabled(preview == nil && clip.kind != .image)
+                .accessibilityLabel(clip.listTitle)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded ? "Collapses the clip" : "Shows the clip's contents")
 
                 CircleIconButton(symbol: model.copiedID == clip.id ? "checkmark" : "doc.on.doc",
-                                 label: "Copy \(clip.title)",
-                                 filled: model.copiedID == clip.id) {
+                                 label: "Copy \(clip.listTitle)",
+                                 filled: model.copiedID == clip.id,
+                                 size: 48,
+                                 background: Palette.track) {
                     model.copy(clip)
                 }
             }
 
+            if expanded {
+                ClipContentsPanel(clip: clip, revealed: $revealed)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
-        .frame(minHeight: 44)
-        .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
-        .listRowBackground(Palette.background)
-        .listRowSeparatorTint(Palette.line)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .padding(.vertical, 14)
+        .padding(.leading, 18)
+        .padding(.trailing, 14)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Palette.raised)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.06)))
+        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .onChange(of: expanded) { _, open in if !open { revealed = false } }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button { withAnimation { model.toggleHighlight(clip) } } label: {
                 Label(clip.highlighted ? "Remove highlight" : "Highlight",
@@ -250,17 +246,18 @@ struct ClipRow: View {
         }
         .contextMenu {
             Button { model.copy(clip) } label: { Label("Copy", systemImage: "doc.on.doc") }
-            Button {
-                withAnimation(.snappy(duration: 0.25)) { model.toggleExpanded(clip) }
-            } label: {
-                Label(expanded ? String("Collapse in list") : String("Expand in list"),
-                      systemImage: expanded ? "chevron.up" : "chevron.down")
-            }
+            Button { model.sheet = .detail(clip.id) } label: { Label("Open full clip", systemImage: "arrow.up.left.and.arrow.down.right") }
             Button { model.togglePin(clip) } label: {
                 Label(clip.pinned ? "Unpin" : "Pin to top", systemImage: clip.pinned ? "pin.slash" : "pin")
             }
             Button { withAnimation { model.toggleHighlight(clip) } } label: {
                 Label(clip.highlighted ? "Remove highlight" : "Highlight", systemImage: "highlighter")
+            }
+            if clip.kind == .text {
+                Button { model.setHidden(clip, !clip.isSecret) } label: {
+                    Label(clip.isSecret ? "Stop hiding contents" : "Hide contents",
+                          systemImage: clip.isSecret ? "eye" : "eye.slash")
+                }
             }
             Button { model.sheet = .edit(clip.id) } label: { Label("Edit", systemImage: "pencil") }
             if clip.kind != .image {
@@ -271,6 +268,86 @@ struct ClipRow: View {
         } preview: {
             ClipPeek(clip: clip, meta: meta)
         }
+    }
+}
+
+/// The darker inset inside an open card: the text (up to 8 lines) or dots for a secret.
+struct ClipContentsPanel: View {
+    @Environment(AppModel.self) private var model
+    let clip: Clip
+    @Binding var revealed: Bool
+
+    private var hidden: Bool { clip.isSecret && !revealed }
+
+    private var footer: String {
+        if clip.isSecret { return revealed ? "Visible · tap Hide when done" : "Hidden · copy to paste it" }
+        switch clip.kind {
+        case .image: return "Image"
+        case .link: return "Link"
+        case .text: return ClipText.plural(max(ClipText.lineCount(clip.content), 1), "line")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if clip.kind == .image, let image = clip.uiImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityLabel(clip.title)
+            } else if hidden {
+                Text(String(repeating: "•", count: 16))
+                    .font(.system(size: 17, weight: .bold))
+                    .tracking(3)
+                    .foregroundStyle(Palette.body)
+                    .accessibilityLabel("Hidden contents")
+            } else {
+                Text(clip.content)
+                    .font(.system(size: 15))
+                    .lineSpacing(4)
+                    .foregroundStyle(Palette.body)
+                    .lineLimit(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            HStack {
+                Text(footer)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.muted)
+                Spacer()
+                if clip.isSecret {
+                    Button(revealed ? "Hide" : "Show") { revealed.toggle() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .buttonStyle(.plain)
+                } else {
+                    Button { model.sheet = .detail(clip.id) } label: {
+                        HStack(spacing: 4) {
+                            Text("Open full clip")
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Palette.inset)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.05)))
+        }
+        .padding(.leading, -4)
     }
 }
 
@@ -305,7 +382,7 @@ struct ClipPeek: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(clip.title)
+                Text(clip.listTitle)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Palette.text)
                     .lineLimit(2)
@@ -319,6 +396,10 @@ struct ClipPeek: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: 360)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else if clip.isSecret {
+                Text("Hidden · copy to paste it")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.muted)
             } else {
                 Text(clip.content)
                     .font(.system(size: 15))

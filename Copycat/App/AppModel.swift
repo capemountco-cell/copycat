@@ -40,8 +40,8 @@ final class AppModel {
     var syncState: SyncState = .idle
     var clipboardKind: ClipKind?
     var copiedID: UUID?
-    /// Rows the person has collapsed on Home. Every row is open by default.
-    var collapsedIDs: Set<UUID> = []
+    /// Rows the person has opened on Home. Every row is collapsed by default.
+    var expandedIDs: Set<UUID> = []
     @ObservationIgnored private var copiedTask: Task<Void, Never>?
 
     @ObservationIgnored let math = ReminderMath()
@@ -128,7 +128,7 @@ final class AppModel {
     }
 
     func toggleExpanded(_ clip: Clip) {
-        if collapsedIDs.contains(clip.id) { collapsedIDs.remove(clip.id) } else { collapsedIDs.insert(clip.id) }
+        if expandedIDs.contains(clip.id) { expandedIDs.remove(clip.id) } else { expandedIDs.insert(clip.id) }
     }
 
     func saveGeneralPasteboard() {
@@ -151,6 +151,13 @@ final class AppModel {
         clip.highlighted.toggle()
         clip.touch()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        didChange()
+    }
+
+    /// Hide or show a clip's contents in lists, overriding the automatic guess.
+    func setHidden(_ clip: Clip, _ hidden: Bool) {
+        clip.sensitivity = hidden ? .hidden : .shown
+        clip.touch()
         didChange()
     }
 
@@ -314,7 +321,7 @@ final class AppModel {
         let clips = (try? context.fetch(descriptor)) ?? []
         let now = Date()
         func widgetClip(_ clip: Clip) -> WidgetClip {
-            WidgetClip(id: clip.id, title: clip.title, reminder: reminderLabel(for: clip, now: now))
+            WidgetClip(id: clip.id, title: clip.listTitle, reminder: reminderLabel(for: clip, now: now))
         }
         let pinned = clips.first(where: \.pinned)
         let snapshot = WidgetSnapshot(recent: clips.prefix(3).map(widgetClip), pinned: pinned.map(widgetClip), updatedAt: now)

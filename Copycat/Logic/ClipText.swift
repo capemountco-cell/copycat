@@ -88,6 +88,31 @@ enum ClipText {
         return rest.isEmpty ? nil : rest
     }
 
+    private static let secretWords = #"(?i)(password|passcode|passwd|api[ _-]?key|(^|[^a-z])key([^a-z]|$)|token|secret|private[ _-]?key|seed[ _-]?phrase|recovery[ _-]?codes?|\b2fa\b|\botp\b)"#
+
+    /// True for text that is probably a password, key or token, so lists hide it.
+    static func looksSecret(title: String, content: String, kind: ClipKind) -> Bool {
+        guard kind == .text else { return false }
+        if title.range(of: secretWords, options: .regularExpression) != nil { return true }
+        return looksRandom(content)
+    }
+
+    /// One long token with no spaces that mixes letters and digits, like an API key or hash.
+    static func looksRandom(_ text: String) -> Bool {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count >= 20, value.count <= 512,
+              !value.contains(where: { $0.isWhitespace }),
+              normalizedURL(value) == nil else { return false }
+        let letters = value.filter(\.isLetter).count
+        let digits = value.filter(\.isNumber).count
+        return letters >= 4 && digits >= 4
+    }
+
+    /// Title for a hidden clip whose title came from the secret itself: "80e2c5••••••".
+    static func maskedTitle(_ title: String) -> String {
+        String(title.prefix(6)) + "••••••"
+    }
+
     static func looksLikeLink(_ text: String) -> Bool { normalizedURL(text) != nil }
 
     /// Case- and accent-insensitive match on every word of the query.

@@ -22,6 +22,11 @@ enum ClipKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Whether a clip's contents are hidden behind dots in lists.
+enum Sensitivity: String, CaseIterable {
+    case auto, hidden, shown
+}
+
 enum RepeatRule: String, Codable, CaseIterable, Identifiable {
     case once, daily, weekly, monthly
     var id: String { rawValue }
@@ -50,6 +55,8 @@ final class Clip {
     var pinned: Bool
     /// Marked with the green highlighter (swipe right).
     var highlighted: Bool = false
+    /// "auto" (hide if it looks like a password or key), "hidden" or "shown".
+    var sensitivityRaw: String = "auto"
     var remindAt: Date?
     var repeatRaw: String
     var createdAt: Date
@@ -101,6 +108,31 @@ final class Clip {
 
     var url: URL? {
         kind == .link ? ClipText.normalizedURL(content) : nil
+    }
+
+    var sensitivity: Sensitivity {
+        get { Sensitivity(rawValue: sensitivityRaw) ?? .auto }
+        set { sensitivityRaw = newValue.rawValue }
+    }
+
+    /// Contents hidden behind dots in lists, the peek and widgets.
+    var isSecret: Bool {
+        switch sensitivity {
+        case .hidden: return true
+        case .shown: return false
+        case .auto: return ClipText.looksSecret(title: title, content: content, kind: kind)
+        }
+    }
+
+    /// The title to show in lists: masked when the title is the secret itself.
+    var listTitle: String {
+        let custom = !customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard isSecret, !custom, kind == .text else { return title }
+        let titleIsWholeContent = title == content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ClipText.looksRandom(title) || (sensitivity == .hidden && titleIsWholeContent) {
+            return ClipText.maskedTitle(title)
+        }
+        return title
     }
 
     func touch() { updatedAt = .now }

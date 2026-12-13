@@ -84,4 +84,25 @@ final class ClipTextTests: XCTestCase {
         let long = String(repeating: "a", count: 120)
         XCTAssertEqual(ClipText.preview(custom: "", content: long, kind: .text), long)
     }
+
+    func testSecretsAreDetectedByTitle() {
+        XCTAssertTrue(ClipText.looksSecret(title: "Password for iMac", content: "hunter2", kind: .text))
+        XCTAssertTrue(ClipText.looksSecret(title: "HELIUS_API_KEY_7", content: "abc", kind: .text))
+        XCTAssertTrue(ClipText.looksSecret(title: "GitHub token", content: "x", kind: .text))
+        XCTAssertFalse(ClipText.looksSecret(title: "Keynote outline", content: "Slides", kind: .text))
+        XCTAssertFalse(ClipText.looksSecret(title: "Send mom $20 tomorrow", content: "Send mom $20 tomorrow", kind: .text))
+        XCTAssertFalse(ClipText.looksSecret(title: "password reset link", content: "https://a.com", kind: .link))
+    }
+
+    func testSecretsAreDetectedByRandomContent() {
+        XCTAssertTrue(ClipText.looksRandom("80e2c59981c62be40bc3ead9d3bc1f2a"))
+        XCTAssertFalse(ClipText.looksRandom("VALERiCA STEELE"))
+        XCTAssertFalse(ClipText.looksRandom("short1234"))
+        XCTAssertFalse(ClipText.looksRandom("https://x.com/a/status/1341795057364439040"))
+        XCTAssertFalse(ClipText.looksRandom("supercalifragilisticexpialidocious"))
+    }
+
+    func testMaskedTitle() {
+        XCTAssertEqual(ClipText.maskedTitle("80e2c59981c62be40bc3e"), "80e2c5••••••")
+    }
 }
