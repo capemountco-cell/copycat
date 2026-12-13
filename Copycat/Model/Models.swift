@@ -1,0 +1,136 @@
+import Foundation
+import SwiftData
+
+enum ClipKind: String, Codable, CaseIterable, Identifiable {
+    case text, link, image
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .text: return "Text"
+        case .link: return "Link"
+        case .image: return "Image"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .text: return "text.alignleft"
+        case .link: return "link"
+        case .image: return "photo"
+        }
+    }
+}
+
+enum RepeatRule: String, Codable, CaseIterable, Identifiable {
+    case once, daily, weekly, monthly
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .once: return "Once"
+        case .daily: return "Daily"
+        case .weekly: return "Weekly"
+        case .monthly: return "Monthly"
+        }
+    }
+}
+
+@Model
+final class Clip {
+    @Attribute(.unique) var id: UUID
+    var kindRaw: String
+    /// The text, the URL string, or (for images) the optional note.
+    var content: String
+    /// Empty means "use the first line of the content".
+    var customTitle: String
+    @Attribute(.externalStorage) var imageData: Data?
+    var categoryID: UUID?
+    var tags: [String]
+    var pinned: Bool
+    var remindAt: Date?
+    var repeatRaw: String
+    var createdAt: Date
+    var updatedAt: Date
+    /// Soft delete, so Undo works and the deletion can sync.
+    var deletedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        kind: ClipKind,
+        content: String,
+        customTitle: String = "",
+        imageData: Data? = nil,
+        categoryID: UUID? = nil,
+        tags: [String] = [],
+        pinned: Bool = false,
+        remindAt: Date? = nil,
+        repeatRule: RepeatRule = .once,
+        createdAt: Date = .now
+    ) {
+        self.id = id
+        self.kindRaw = kind.rawValue
+        self.content = content
+        self.customTitle = customTitle
+        self.imageData = imageData
+        self.categoryID = categoryID
+        self.tags = tags
+        self.pinned = pinned
+        self.remindAt = remindAt
+        self.repeatRaw = repeatRule.rawValue
+        self.createdAt = createdAt
+        self.updatedAt = createdAt
+        self.deletedAt = nil
+    }
+
+    var kind: ClipKind {
+        get { ClipKind(rawValue: kindRaw) ?? .text }
+        set { kindRaw = newValue.rawValue }
+    }
+
+    var repeatRule: RepeatRule {
+        get { RepeatRule(rawValue: repeatRaw) ?? .once }
+        set { repeatRaw = newValue.rawValue }
+    }
+
+    var title: String {
+        ClipText.displayTitle(custom: customTitle, content: content, kind: kind)
+    }
+
+    var url: URL? {
+        kind == .link ? ClipText.normalizedURL(content) : nil
+    }
+
+    func touch() { updatedAt = .now }
+}
+
+@Model
+final class ClipCategory {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var symbol: String
+    var sortOrder: Int
+    var updatedAt: Date
+    var deletedAt: Date?
+
+    init(id: UUID = UUID(), name: String, symbol: String, sortOrder: Int) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.sortOrder = sortOrder
+        self.updatedAt = .now
+        self.deletedAt = nil
+    }
+
+    static let symbols: [String] = [
+        "folder", "envelope", "calendar", "person.2", "link", "building.2",
+        "star", "briefcase", "banknote", "creditcard", "house", "airplane",
+        "cart", "iphone", "lightbulb", "pencil", "music.note", "camera",
+        "key", "heart", "graduationcap", "fork.knife", "car", "doc.text"
+    ]
+
+    static let defaults: [(String, String)] = [
+        ("Email", "envelope"), ("Meetings", "calendar"), ("Clients", "person.2"),
+        ("Links", "link"), ("Office", "building.2"), ("Personal", "star")
+    ]
+}

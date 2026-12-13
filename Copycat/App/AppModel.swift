@@ -1,0 +1,369 @@
+import SwiftUI
+import SwiftData
+import WidgetKit
+
+enum AppTab: Hashable { case clips, categories, settings }
+
+enum AppSheet: Identifiable {
+    case newClip(prefill: ImportedClip?)
+    case edit(UUID)
+    case detail(UUID)
+
+    var id: String {
+        switch self {
+        case .newClip: return "new"
+        case .edit(let id): return "edit-\(id)"
+        case .detail(let id): return "detail-\(id)"
+        }
+    }
+}
+
+struct Toast: Identifiable, Equatable {
+    enum Style: Equatable { case copied, undo(UUID), message }
+    let id = UUID()
+    var text: String
+    var style: Style
+}
+
+enum SyncState: Equatable {
+    case idle, syncing, failed(String)
+}
+
+/// App-wide state and the actions every screen shares.
+@MainActor
+@Observable
+final class AppModel {
+    var tab: AppTab = .clips
+    var sheet: AppSheet?
+    var toast: Toast?
+    var chip: UUID?          // selected category filter on Home, nil = All
+    var syncState: SyncState = .idle
+    var clipboardKind: ClipKind?
+    var copiedID: UUID?
+    @ObservationIgnored private var copiedTask: Task<Void, Never>?
+
+    @ObservationIgnored let math = ReminderMath()
+    @ObservationIgnored let sync = SyncEngine()
+    @ObservationIgnored private(set) var context: ModelContext?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
+    private var ownChangeCount: Int {
+        get { UserDefaults.standard.integer(forKey: "clipboard.ownChangeCount") }
+        set { UserDefaults.standard.set(newValue, forKey: "clipboard.ownChangeCount") }
+    }
+
+    func attach(_ context: ModelContext) {
+        guard self.context == nil else { return }
+        self.context = context
+        seedCategoriesIfNeeded()
+        refreshClipboard()
+        publishWidgets()
+    }
+
+    // MARK: Lookup
+
+    func clip(_ id: UUID) -> Clip? {
+        guard let context else { return nil }
+        return try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    func category(_ id: UUID?) -> ClipCategory? {
+        guard let id, let context else { return nil }
+        return try? context.fetch(FetchDescriptor<ClipCategory>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    // MARK: Clipboard
+
+    func refreshClipboard() {
+        let board = UIPasteboard.general
+        clipboardKind = board.changeCount == ownChangeCount ? nil : ClipboardImporter.pendingKind()
+    }
+
+    func copy(_ clip: Clip) {
+        let board = UIPasteboard.general
+        switch clip.kind {
+        case .image:
+            if let data = clip.imageData, let image = UIImage(data: data) { board.image = image }
+        case .link:
+            if let url = clip.url { board.url = url; board.string = url.absoluteString } else { board.string = clip.content }
+        case .text:
+            board.string = clip.content
+        }
+        ownChangeCount = board.changeCount
+        clipboardKind = nil
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        copiedID = clip.id
+        copiedTask?.cancel()
+        copiedTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled else { return }
+            self?.copiedID = nil
+        }
+        show(Toast(text: "Copied", style: .copied))
+    }
+
+    /// Saves pasted content straight away as a new clip.
+    func save(imported: ImportedClip) {
+        guard let context else { return }
+        let clip = Clip(kind: imported.kind, content: imported.content, imageData: imported.imageData, categoryID: chip)
+        context.insert(clip)
+        ownChangeCount = UIPasteboard.general.changeCount
+        clipboardKind = nil
+        didChange()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        show(Toast(text: "Saved", style: .message))
+    }
+
+    func saveGeneralPasteboard() {
+        if let imported = ClipboardImporter.loadGeneralPasteboard() {
+            save(imported: imported)
+        } else {
+            show(Toast(text: "Nothing to save on the clipboard", style: .message))
+        }
+    }
+
+    // MARK: Editing
+
+    func insert(_ clip: Clip) {
+        context?.insert(clip)
+        scheduleReminder(for: clip)
+        didChange()
+    }
+
+    func togglePin(_ clip: Clip) {
+        clip.pinned.toggle()
+        clip.touch()
+        didChange()
+    }
+
+    func delete(_ clip: Clip) {
+        clip.deletedAt = .now
+        clip.touch()
+        ReminderScheduler.cancel(id: clip.id)
+        if case .detail(let current)? = sheet, current == clip.id { sheet = nil }
+        didChange()
+        show(Toast(text: "Clip deleted", style: .undo(clip.id)))
+    }
+
+    func undoDelete(_ id: UUID) {
+        guard let clip = clip(id) else { return }
+        clip.deletedAt = nil
+        clip.touch()
+        scheduleReminder(for: clip)
+        didChange()
+        toast = nil
+    }
+
+    func setReminder(_ clip: Clip, at date: Date, rule: RepeatRule) {
+        clip.remindAt = date
+        clip.repeatRule = rule
+        clip.touch()
+        didChange()
+        Task {
+            let allowed = await ReminderScheduler.requestAuthorization()
+            scheduleReminder(for: clip)
+            if !allowed {
+                show(Toast(text: "Turn on notifications in Settings to get reminders", style: .message))
+            }
+        }
+    }
+
+    func clearReminder(_ clip: Clip) {
+        clip.remindAt = nil
+        clip.repeatRule = .once
+        clip.touch()
+        ReminderScheduler.cancel(id: clip.id)
+        didChange()
+    }
+
+    func scheduleReminder(for clip: Clip) {
+        guard clip.deletedAt == nil, let anchor = clip.remindAt else {
+            ReminderScheduler.cancel(id: clip.id)
+            return
+        }
+        let body = clip.kind == .image ? (clip.content.isEmpty ? "Image" : clip.content) : clip.content
+        ReminderScheduler.schedule(id: clip.id, title: clip.title, body: String(body.prefix(180)),
+                                   anchor: anchor, rule: clip.repeatRule, math: math)
+    }
+
+    func rescheduleAllReminders() {
+        guard let context else { return }
+        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil && $0.remindAt != nil }))) ?? []
+        ReminderScheduler.cancelAll()
+        clips.forEach(scheduleReminder(for:))
+    }
+
+    func reminderLabel(for clip: Clip, now: Date = .now) -> String? {
+        math.reminderLabel(anchor: clip.remindAt, rule: clip.repeatRule, now: now)
+    }
+
+    // MARK: Categories
+
+    func seedCategoriesIfNeeded() {
+        guard let context, !UserDefaults.standard.bool(forKey: "seeded.categories") else { return }
+        let count = (try? context.fetchCount(FetchDescriptor<ClipCategory>())) ?? 0
+        if count == 0 {
+            for (index, item) in ClipCategory.defaults.enumerated() {
+                context.insert(ClipCategory(name: item.0, symbol: item.1, sortOrder: index))
+            }
+            try? context.save()
+        }
+        UserDefaults.standard.set(true, forKey: "seeded.categories")
+    }
+
+    func addCategory(name: String, symbol: String) {
+        guard let context else { return }
+        let all = (try? context.fetch(FetchDescriptor<ClipCategory>())) ?? []
+        let order = (all.map(\.sortOrder).max() ?? -1) + 1
+        context.insert(ClipCategory(name: name, symbol: symbol, sortOrder: order))
+        didChange()
+    }
+
+    func delete(_ category: ClipCategory) {
+        guard let context else { return }
+        let id = category.id
+        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.categoryID == id }))) ?? []
+        for clip in clips { clip.categoryID = nil; clip.touch() }
+        category.deletedAt = .now
+        category.updatedAt = .now
+        if chip == id { chip = nil }
+        didChange()
+    }
+
+    // MARK: Deep links
+
+    func handle(_ url: URL) {
+        guard let link = DeepLink(url: url) else { return }
+        handle(link)
+    }
+
+    func handle(_ link: DeepLink) {
+        switch link {
+        case .newClip:
+            tab = .clips
+            sheet = .newClip(prefill: nil)
+        case .saveClipboard:
+            tab = .clips
+            saveGeneralPasteboard()
+        case .open(let id):
+            guard let found = clip(id), found.deletedAt == nil else { return }
+            tab = .clips
+            sheet = .detail(id)
+        case .copy(let id):
+            guard let clip = clip(id), clip.deletedAt == nil else { return }
+            tab = .clips
+            copy(clip)
+        }
+    }
+
+    // MARK: Toasts
+
+    func show(_ toast: Toast) {
+        self.toast = toast
+        toastTask?.cancel()
+        let seconds: UInt64 = { if case .undo = toast.style { return 4 } else { return 2 } }()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { self?.toast = nil }
+        }
+    }
+
+    // MARK: Persistence, widgets and sync
+
+    func didChange() {
+        try? context?.save()
+        publishWidgets()
+        scheduleSync()
+    }
+
+    func publishWidgets() {
+        guard let context else { return }
+        var descriptor = FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil },
+                                               sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = 40
+        let clips = (try? context.fetch(descriptor)) ?? []
+        let now = Date()
+        func widgetClip(_ clip: Clip) -> WidgetClip {
+            WidgetClip(id: clip.id, title: clip.title, reminder: reminderLabel(for: clip, now: now))
+        }
+        let pinned = clips.first(where: \.pinned)
+        let snapshot = WidgetSnapshot(recent: clips.prefix(3).map(widgetClip), pinned: pinned.map(widgetClip), updatedAt: now)
+        SharedContainer.write(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func scheduleSync(delay: Double = 3) {
+        guard sync.isEnabled else { return }
+        syncTask?.cancel()
+        syncTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.syncNow()
+        }
+    }
+
+    func syncNow() async {
+        guard let context, sync.isEnabled, syncState != .syncing else { return }
+        syncState = .syncing
+        do {
+            let changed = try await sync.sync(context: context, credentials: CredentialStore.load())
+            syncState = .idle
+            if changed > 0 {
+                rescheduleAllReminders()
+                publishWidgets()
+            }
+        } catch {
+            syncState = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Attach this install to another backup and pull everything from it.
+    func restore(code: String) async -> Bool {
+        guard let credentials = RecoveryCode.parse(code) else {
+            show(Toast(text: "That recovery code isn't valid", style: .message))
+            return false
+        }
+        let previous = CredentialStore.load()
+        CredentialStore.save(credentials)
+        sync.resetCursor()
+        sync.isEnabled = true
+        await syncNow()
+        if case .failed(let message) = syncState {
+            CredentialStore.save(previous)
+            sync.resetCursor()
+            show(Toast(text: message, style: .message))
+            return false
+        }
+        show(Toast(text: "Backup restored", style: .message))
+        return true
+    }
+
+    /// Permanently removes everything, locally and from the backup.
+    func deleteEverything() async {
+        guard let context else { return }
+        if sync.isEnabled { try? await sync.deleteRemote(credentials: CredentialStore.load()) }
+        try? context.delete(model: Clip.self)
+        try? context.delete(model: ClipCategory.self)
+        try? context.save()
+        ReminderScheduler.cancelAll()
+        UserDefaults.standard.set(false, forKey: "seeded.categories")
+        seedCategoriesIfNeeded()
+        CredentialStore.save(.generate())
+        sync.resetCursor()
+        chip = nil
+        publishWidgets()
+        show(Toast(text: "Everything deleted", style: .message))
+    }
+
+    /// Clears tombstones older than 30 days once they've synced.
+    func purgeOldDeletions() {
+        guard let context else { return }
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        let synced = sync.lastSyncedAt ?? .distantPast
+        guard synced > cutoff || !sync.isEnabled else { return }
+        let old = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt != nil }))) ?? []
+        for clip in old where (clip.deletedAt ?? .now) < cutoff { context.delete(clip) }
+        try? context.save()
+    }
+}

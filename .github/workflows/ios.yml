@@ -1,0 +1,114 @@
+name: iOS
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          runtimes = sorted((k for k in data if "iOS" in k), reverse=True)
+          for rt in runtimes:
+              for d in data[rt]:
+                  if d["name"].startswith("iPhone"):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit(1)')
+          echo "Simulator: $UDID"
+          xcodebuild test \
+            -project Copycat.xcodeproj \
+            -scheme Copycat \
+            -destination "id=$UDID" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E "Test Case|error:|warning: .*Copycat|\*\*" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+
+      - name: Build unsigned Release
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Copycat.xcodeproj \
+            -scheme Copycat \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee build.log | grep -E "error:|\*\*" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+
+      - name: Package .ipa
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Copycat.app
+          test -d "$APP"
+          test -d "$APP/PlugIns/CopycatWidget.appex"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Copycat.ipa Payload
+          ls -lh Copycat.ipa
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Copycat-ipa
+          path: Copycat.ipa
+          if-no-files-found: error
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            test.log
+            build.log
+          if-no-files-found: ignore
+
+  backend:
+    name: Sync backend smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sync, reject a wrong secret, then delete
+        env:
+          URL: https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/copycat-sync
+          KEY: sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M
+        run: |
+          set -euo pipefail
+          ID="ci-$(cat /proc/sys/kernel/random/uuid)"
+          SECRET="$(head -c 32 /dev/urandom | base64 | tr -d '/+=')"
+          CLIP="$(cat /proc/sys/kernel/random/uuid)"
+          call() { curl -sS -m 30 -X POST "$URL" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d "$1"; }
+          R1=$(call "{\"action\":\"sync\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\",\"since\":null,\"changes\":[{\"id\":\"$CLIP\",\"kind\":\"clip\",\"payload\":{\"content\":\"hi\"},\"updatedAt\":\"2026-12-13T05:00:00.000Z\",\"deleted\":false}]}")
+          echo "$R1"
+          echo "$R1" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and len(r["items"])==1, r'
+          R2=$(call "{\"action\":\"sync\",\"deviceId\":\"$ID\",\"deviceSecret\":\"wrong-secret-wrong-secret-wrong\"}")
+          echo "$R2"
+          echo "$R2" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert not r["ok"], r'
+          R3=$(call "{\"action\":\"delete\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\"}")
+          echo "$R3"
+          echo "$R3" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"], r'
