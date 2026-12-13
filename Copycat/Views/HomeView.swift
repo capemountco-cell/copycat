@@ -142,10 +142,11 @@ struct HomeView: View {
             Spacer()
             if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(Palette.muted) }
         }
-        .plainRow(top: 18, bottom: 4)
+        .plainRow(top: 28, bottom: 4)
 
         ForEach(rows) { clip in
             ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
+                .listRowSeparator(clip.id == rows.last?.id ? .hidden : .visible, edges: .bottom)
         }
     }
 }
@@ -178,9 +179,9 @@ struct ClipRow: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .accessibilityHidden(true)
                         }
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(clip.title)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(Palette.text)
                                 .lineLimit(1)
                             HStack(spacing: 8) {
@@ -223,8 +224,8 @@ struct ClipRow: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .frame(minHeight: 64)
-        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+        .frame(minHeight: 44)
+        .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
         .listRowBackground(Palette.background)
         .listRowSeparatorTint(Palette.line)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }

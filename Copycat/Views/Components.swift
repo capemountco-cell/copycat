@@ -73,7 +73,7 @@ struct SectionLabel: View {
     var text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.muted)
     }
 }
