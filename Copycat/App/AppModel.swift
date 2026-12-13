@@ -147,6 +147,13 @@ final class AppModel {
         didChange()
     }
 
+    func toggleHighlight(_ clip: Clip) {
+        clip.highlighted.toggle()
+        clip.touch()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        didChange()
+    }
+
     func togglePin(_ clip: Clip) {
         clip.pinned.toggle()
         clip.touch()

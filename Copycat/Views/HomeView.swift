@@ -48,7 +48,7 @@ struct HomeView: View {
                 section("Results", rows: visible)
             } else {
                 if !pinned.isEmpty { section("Pinned", rows: pinned, pinnedStyle: true) }
-                if !recent.isEmpty { section("Recent", rows: recent, hint: "Swipe left to delete") }
+                if !recent.isEmpty { section("Recent", rows: recent, hint: "Swipe right to highlight, left to delete") }
             }
 
             if !visible.isEmpty {
@@ -183,10 +183,7 @@ struct ClipRow: View {
                                 .accessibilityHidden(true)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(clip.title)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Palette.text)
-                                .lineLimit(1)
+                            TitleText(title: clip.title, highlighted: clip.highlighted)
                             if expanded, let preview {
                                 Text(preview)
                                     .font(.system(size: 15))
@@ -238,6 +235,13 @@ struct ClipRow: View {
         .listRowBackground(Palette.background)
         .listRowSeparatorTint(Palette.line)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { withAnimation { model.toggleHighlight(clip) } } label: {
+                Label(clip.highlighted ? "Remove highlight" : "Highlight",
+                      systemImage: clip.highlighted ? "xmark" : "highlighter")
+            }
+            .tint(clip.highlighted ? Palette.track : Palette.highlightAction)
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { withAnimation { model.delete(clip) } } label: {
                 Label("Delete", systemImage: "trash")
@@ -255,6 +259,9 @@ struct ClipRow: View {
             Button { model.togglePin(clip) } label: {
                 Label(clip.pinned ? "Unpin" : "Pin to top", systemImage: clip.pinned ? "pin.slash" : "pin")
             }
+            Button { withAnimation { model.toggleHighlight(clip) } } label: {
+                Label(clip.highlighted ? "Remove highlight" : "Highlight", systemImage: "highlighter")
+            }
             Button { model.sheet = .edit(clip.id) } label: { Label("Edit", systemImage: "pencil") }
             if clip.kind != .image {
                 ShareLink(item: clip.content) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -264,6 +271,29 @@ struct ClipRow: View {
         } preview: {
             ClipPeek(clip: clip, meta: meta)
         }
+    }
+}
+
+/// A row title. Highlighted clips get a green marker stroke behind the words.
+struct TitleText: View {
+    let title: String
+    let highlighted: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(highlighted ? Palette.highlightInk : Palette.text)
+            .lineLimit(1)
+            .padding(.horizontal, highlighted ? 4 : 0)
+            .background {
+                if highlighted {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(Palette.highlight)
+                        .padding(.vertical, 1)
+                }
+            }
+            .padding(.leading, highlighted ? -4 : 0)
+            .accessibilityLabel(highlighted ? "\(title), highlighted" : title)
     }
 }
 

@@ -21,9 +21,19 @@ final class SyncTests: XCTestCase {
     func testPayloadRoundTripsThroughJSONValue() throws {
         let payload = ClipPayload(kind: "link", content: "https://a.com", customTitle: "", categoryID: UUID(),
                                   tags: ["a"], pinned: true, remindAt: Date(timeIntervalSince1970: 1_800_000_000),
-                                  repeatRule: "daily", createdAt: Date(timeIntervalSince1970: 1_799_000_000), hasImage: false)
+                                  repeatRule: "daily", createdAt: Date(timeIntervalSince1970: 1_799_000_000), hasImage: false,
+                                  highlighted: true)
         let value = try JSONValue.from(payload)
         XCTAssertEqual(try value.decode(ClipPayload.self), payload)
+    }
+
+    func testOldPayloadWithoutHighlightStillDecodes() throws {
+        let old = ClipPayload(kind: "text", content: "x", customTitle: "", categoryID: nil, tags: [],
+                              pinned: false, remindAt: nil, repeatRule: "once",
+                              createdAt: Date(timeIntervalSince1970: 1_799_000_000), hasImage: false)
+        let decoded = try JSONValue.from(old).decode(ClipPayload.self)
+        XCTAssertNil(decoded.highlighted)
+        XCTAssertEqual(decoded.content, "x")
     }
 
     func testRecoveryCodeRoundTrip() {

@@ -12,6 +12,8 @@ struct ClipPayload: Codable, Equatable {
     var repeatRule: String
     var createdAt: Date
     var hasImage: Bool
+    /// Optional so payloads from older versions still decode.
+    var highlighted: Bool?
 }
 
 struct CategoryPayload: Codable, Equatable {

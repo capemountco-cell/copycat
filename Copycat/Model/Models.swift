@@ -48,6 +48,8 @@ final class Clip {
     var categoryID: UUID?
     var tags: [String]
     var pinned: Bool
+    /// Marked with the green highlighter (swipe right).
+    var highlighted: Bool = false
     var remindAt: Date?
     var repeatRaw: String
     var createdAt: Date

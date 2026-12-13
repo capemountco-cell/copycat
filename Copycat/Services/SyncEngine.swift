@@ -93,7 +93,7 @@ final class SyncEngine {
                 kind: clip.kindRaw, content: clip.content, customTitle: clip.customTitle,
                 categoryID: clip.categoryID, tags: clip.tags, pinned: clip.pinned,
                 remindAt: clip.remindAt, repeatRule: clip.repeatRaw, createdAt: clip.createdAt,
-                hasImage: clip.imageData != nil
+                hasImage: clip.imageData != nil, highlighted: clip.highlighted
             )
             items.append(SyncItem(id: clip.id, kind: .clip, payload: try JSONValue.from(payload),
                                   updatedAt: clip.updatedAt, deleted: clip.deletedAt != nil))
@@ -159,6 +159,7 @@ final class SyncEngine {
         clip.categoryID = payload.categoryID
         clip.tags = payload.tags
         clip.pinned = payload.pinned
+        clip.highlighted = payload.highlighted ?? false
         clip.remindAt = payload.remindAt
         clip.repeatRaw = payload.repeatRule
         clip.createdAt = payload.createdAt
