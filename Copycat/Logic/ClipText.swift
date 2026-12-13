@@ -1,0 +1,76 @@
+import Foundation
+
+/// Pure text helpers: titles, tags, links and search. No SwiftData, so they're easy to test.
+enum ClipText {
+    static let maxTitleLength = 80
+
+    static func displayTitle(custom: String, content: String, kind: ClipKind) -> String {
+        let trimmed = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        switch kind {
+        case .link:
+            if let url = normalizedURL(content), let host = url.host {
+                let path = url.path == "/" ? "" : url.path
+                return clamp(host.replacingOccurrences(of: "www.", with: "") + path)
+            }
+            return firstLine(content) ?? "Link"
+        case .image:
+            return firstLine(content) ?? "Image"
+        case .text:
+            return firstLine(content) ?? "Untitled"
+        }
+    }
+
+    static func firstLine(_ text: String) -> String? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let value = line.trimmingCharacters(in: .whitespaces)
+            if !value.isEmpty { return clamp(value) }
+        }
+        return nil
+    }
+
+    static func clamp(_ value: String) -> String {
+        guard value.count > maxTitleLength else { return value }
+        return String(value.prefix(maxTitleLength - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// "#Work, design  #work" -> ["work", "design"]
+    static func parseTags(_ input: String) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",#"))
+        for raw in input.components(separatedBy: separators) {
+            let tag = raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            guard !tag.isEmpty, tag.count <= 32, !seen.contains(tag) else { continue }
+            seen.insert(tag)
+            result.append(tag)
+        }
+        return result
+    }
+
+    /// Accepts "example.com/x" as well as full URLs. Returns nil for plain prose.
+    static func normalizedURL(_ text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains(" "), !value.contains("\n") else { return nil }
+        if let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+           ["http", "https"].contains(scheme), url.host != nil {
+            return url
+        }
+        let looksLikeHost = value.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(/.*)?$"#, options: .regularExpression) != nil
+        if looksLikeHost, let url = URL(string: "https://" + value), url.host != nil { return url }
+        return nil
+    }
+
+    static func looksLikeLink(_ text: String) -> Bool { normalizedURL(text) != nil }
+
+    /// Case- and accent-insensitive match on every word of the query.
+    static func matches(query: String, title: String, content: String, tags: [String], category: String?) -> Bool {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return true }
+        let haystack = ([title, content, category ?? ""] + tags + tags.map { "#" + $0 })
+            .joined(separator: " ")
+        return words.allSatisfy { word in
+            haystack.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+}
