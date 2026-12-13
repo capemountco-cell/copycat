@@ -91,44 +91,19 @@ targets:
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGNING_ALLOWED: NO
         DEVELOPMENT_TEAM: ""
-  CopycatTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources:
-      - path: CopycatTests
-    dependencies:
-      - target: Copycat
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: app.copycat.ios.tests
-        CODE_SIGNING_ALLOWED: NO
-schemes:
-  Copycat:
-    build:
-      targets:
-        Copycat: all
-        CopycatWidget:
+  CopycatWidget:
     type: app-extension
     platform: iOS
     sources:
       - path: CopycatWidget
       - path: Copycat/Models
-        group: CopycatWidget/Shared
       - path: Copycat/Shared
-        group: CopycatWidget/Shared
       - path: Copycat/Logic/ContentClassifier.swift
-        group: CopycatWidget/Shared
       - path: Copycat/Logic/SearchEngine.swift
-        group: CopycatWidget/Shared
       - path: Copycat/Store/Persistence.swift
-        group: CopycatWidget/Shared
       - path: Copycat/Store/ImageStore.swift
-        group: CopycatWidget/Shared
       - path: Copycat/Services/Clipboard.swift
-        group: CopycatWidget/Shared
       - path: Copycat/Design/Theme.swift
-        group: CopycatWidget/Shared
     info:
       path: CopycatWidget/Info.plist
       properties:
@@ -149,7 +124,25 @@ schemes:
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGNING_ALLOWED: NO
         DEVELOPMENT_TEAM: ""
-  CopycatTests: [test]
+  CopycatTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: CopycatTests
+    dependencies:
+      - target: Copycat
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.copycat.ios.tests
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  Copycat:
+    build:
+      targets:
+        Copycat: all
+        CopycatWidget: all
+        CopycatTests: [test]
     test:
       config: Debug
       gatherCoverageData: true
