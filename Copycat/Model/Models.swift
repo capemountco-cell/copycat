@@ -53,8 +53,10 @@ final class Clip {
     var categoryID: UUID?
     var tags: [String]
     var pinned: Bool
-    /// Marked with the green highlighter (swipe right).
+    /// Marked with the highlighter (swipe right).
     var highlighted: Bool = false
+    /// Which highlighter colour; see HighlightColor.
+    var highlightColorRaw: String = "green"
     /// "auto" (hide if it looks like a password or key), "hidden" or "shown".
     var sensitivityRaw: String = "auto"
     var remindAt: Date?
@@ -96,6 +98,14 @@ final class Clip {
         get { ClipKind(rawValue: kindRaw) ?? .text }
         set { kindRaw = newValue.rawValue }
     }
+
+    var highlightColor: HighlightColor {
+        get { HighlightColor(stored: highlightColorRaw) }
+        set { highlightColorRaw = newValue.rawValue }
+    }
+
+    /// The colour shown on the card, or nil when the clip isn't highlighted.
+    var highlight: HighlightColor? { highlighted ? highlightColor : nil }
 
     var repeatRule: RepeatRule {
         get { RepeatRule(rawValue: repeatRaw) ?? .once }

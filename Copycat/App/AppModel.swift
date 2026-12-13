@@ -147,8 +147,25 @@ final class AppModel {
         didChange()
     }
 
+    /// The colour swipe right uses: whichever was picked last.
+    var lastHighlightColor: HighlightColor = HighlightColor(stored: UserDefaults.standard.string(forKey: "lastHighlightColor")) {
+        didSet { UserDefaults.standard.set(lastHighlightColor.rawValue, forKey: "lastHighlightColor") }
+    }
+
+    /// Swipe right: highlight with the last colour, or remove the highlight.
     func toggleHighlight(_ clip: Clip) {
-        clip.highlighted.toggle()
+        setHighlight(clip, clip.highlighted ? nil : lastHighlightColor)
+    }
+
+    /// Highlight a clip in a colour, or pass nil to remove it.
+    func setHighlight(_ clip: Clip, _ color: HighlightColor?) {
+        if let color {
+            clip.highlighted = true
+            clip.highlightColor = color
+            lastHighlightColor = color
+        } else {
+            clip.highlighted = false
+        }
         clip.touch()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         didChange()

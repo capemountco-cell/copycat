@@ -52,7 +52,7 @@ struct HomeView: View {
             }
 
             if !visible.isEmpty {
-                Text("Swipe right to highlight · left to delete · hold to peek")
+                Text("Swipe right to highlight · left to delete · hold for colours")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -179,7 +179,7 @@ struct ClipRow: View {
                                 .accessibilityHidden(true)
                         }
                         VStack(alignment: .leading, spacing: 3) {
-                            TitleText(title: clip.listTitle, highlighted: clip.highlighted)
+                            TitleText(title: clip.listTitle, highlight: clip.highlight)
                             HStack(spacing: 8) {
                                 Text(meta).lineLimit(1)
                                 if let reminder = model.reminderLabel(for: clip) {
@@ -224,7 +224,15 @@ struct ClipRow: View {
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(Palette.raised)
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.06)))
+                .overlay {
+                    if let color = clip.highlight {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(color.color, lineWidth: 1.5)
+                    } else {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(Color.white.opacity(0.06))
+                    }
+                }
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -233,10 +241,10 @@ struct ClipRow: View {
         .onChange(of: expanded) { _, open in if !open { revealed = false } }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button { withAnimation { model.toggleHighlight(clip) } } label: {
-                Label(clip.highlighted ? "Remove highlight" : "Highlight",
+                Label(clip.highlighted ? String("Remove highlight") : String("Highlight \(model.lastHighlightColor.name)"),
                       systemImage: clip.highlighted ? "xmark" : "highlighter")
             }
-            .tint(clip.highlighted ? Palette.track : Palette.highlightAction)
+            .tint(clip.highlighted ? Palette.track : model.lastHighlightColor.actionColor)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { withAnimation { model.delete(clip) } } label: {
@@ -250,9 +258,7 @@ struct ClipRow: View {
             Button { model.togglePin(clip) } label: {
                 Label(clip.pinned ? "Unpin" : "Pin to top", systemImage: clip.pinned ? "pin.slash" : "pin")
             }
-            Button { withAnimation { model.toggleHighlight(clip) } } label: {
-                Label(clip.highlighted ? "Remove highlight" : "Highlight", systemImage: "highlighter")
-            }
+            HighlightPicker(clip: clip)
             if clip.kind == .text {
                 Button { model.setHidden(clip, !clip.isSecret) } label: {
                     Label(clip.isSecret ? "Stop hiding contents" : "Hide contents",
@@ -351,27 +357,55 @@ struct ClipContentsPanel: View {
     }
 }
 
-/// A row title. Highlighted clips get a green marker stroke behind the words.
+/// A row title. Highlighted clips get a small colour dot in front; the words stay white.
 struct TitleText: View {
     let title: String
-    let highlighted: Bool
+    let highlight: HighlightColor?
 
     var body: some View {
-        Text(title)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(highlighted ? Palette.highlightInk : Palette.text)
-            .lineLimit(1)
-            .padding(.horizontal, highlighted ? 4 : 0)
-            .background {
-                if highlighted {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(Palette.highlight)
-                        .padding(.vertical, 1)
-                }
+        HStack(spacing: 8) {
+            if let highlight {
+                Circle()
+                    .fill(highlight.color)
+                    .frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
             }
-            .padding(.leading, highlighted ? -4 : 0)
-            .accessibilityLabel(highlighted ? "\(title), highlighted" : title)
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(highlight.map { "\(title), highlighted \($0.name)" } ?? title)
     }
+}
+
+/// Touch-and-hold menu: a row of colour swatches, with None to remove the highlight.
+struct HighlightPicker: View {
+    @Environment(AppModel.self) private var model
+    let clip: Clip
+
+    var body: some View {
+        Picker("Highlight", selection: Binding(
+            get: { clip.highlight?.rawValue ?? "none" },
+            set: { value in withAnimation { model.setHighlight(clip, HighlightColor(rawValue: value)) } }
+        )) {
+            Label("None", systemImage: "circle.slash")
+                .tint(Palette.muted)
+                .tag("none")
+            ForEach(HighlightColor.allCases) { color in
+                Label(color.name, systemImage: "circle.fill")
+                    .tint(color.color)
+                    .tag(color.rawValue)
+            }
+        }
+        .pickerStyle(.palette)
+    }
+}
+
+extension HighlightColor {
+    var color: Color { Color(hex: hex) }
+    var actionColor: Color { Color(hex: actionHex) }
 }
 
 /// What touch-and-hold shows: the whole clip on a raised card.

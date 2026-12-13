@@ -22,7 +22,7 @@ final class SyncTests: XCTestCase {
         let payload = ClipPayload(kind: "link", content: "https://a.com", customTitle: "", categoryID: UUID(),
                                   tags: ["a"], pinned: true, remindAt: Date(timeIntervalSince1970: 1_800_000_000),
                                   repeatRule: "daily", createdAt: Date(timeIntervalSince1970: 1_799_000_000), hasImage: false,
-                                  highlighted: true)
+                                  highlighted: true, sensitivity: "hidden", highlightColor: "purple")
         let value = try JSONValue.from(payload)
         XCTAssertEqual(try value.decode(ClipPayload.self), payload)
     }
@@ -33,6 +33,7 @@ final class SyncTests: XCTestCase {
                               createdAt: Date(timeIntervalSince1970: 1_799_000_000), hasImage: false)
         let decoded = try JSONValue.from(old).decode(ClipPayload.self)
         XCTAssertNil(decoded.highlighted)
+        XCTAssertNil(decoded.highlightColor)
         XCTAssertEqual(decoded.content, "x")
     }
 

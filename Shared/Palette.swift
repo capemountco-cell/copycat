@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Copycat's colour rules.
 /// White marks the one primary action and whatever is selected.
-/// Amber means a reminder is scheduled. Yellow marks pinned clips. Green is the highlighter.
+/// Amber means a reminder is scheduled. Yellow marks pinned clips. Highlights are a coloured outline (HighlightColor).
 /// Red is only for deleting.
 /// Everything else is two greys on black.
 enum Palette {
@@ -19,11 +19,6 @@ enum Palette {
     static let track = Color(hex: 0x2A2A2E)
     static let reminder = Color(hex: 0xF5B44A)
     static let pinned = Color(hex: 0xFACC15)
-    /// Highlighter marker behind a title, with dark ink on top.
-    static let highlight = Color(hex: 0x4ADE80)
-    static let highlightInk = Color(hex: 0x052E16)
-    /// Swipe action background: darker so its white label stays readable.
-    static let highlightAction = Color(hex: 0x15803D)
     static let disabledText = Color(hex: 0x71717A)
     static let danger = Color(hex: 0xD93036)
 }
