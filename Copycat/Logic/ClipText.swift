@@ -72,23 +72,20 @@ enum ClipText {
         "\(count) \(word)\(count == 1 ? "" : "s")"
     }
 
-    /// Short length hint for a collapsed row: "6 lines", "Link", "Image".
-    static func lengthHint(content: String, kind: ClipKind) -> String {
-        switch kind {
-        case .image: return "Image"
-        case .link: return "Link"
-        case .text: return plural(max(lineCount(content), 1), "line")
+    /// Text shown under the title in a list row: what the title doesn't already say.
+    /// Nil when the title already shows everything.
+    static func preview(custom: String, content: String, kind: ClipKind) -> String? {
+        let body = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        let hasCustomTitle = !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasCustomTitle || kind == .link { return body }
+        var lines = body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces).count <= maxTitleLength else {
+            return body
         }
-    }
-
-    /// Footer of an expanded row: "6 lines · 204 characters".
-    static func sizeSummary(content: String, kind: ClipKind) -> String {
-        let characters = content.trimmingCharacters(in: .whitespacesAndNewlines).count
-        switch kind {
-        case .image: return "Image"
-        case .link: return "Link · " + plural(characters, "character")
-        case .text: return plural(max(lineCount(content), 1), "line") + " · " + plural(characters, "character")
-        }
+        lines.removeFirst()
+        let rest = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? nil : rest
     }
 
     static func looksLikeLink(_ text: String) -> Bool { normalizedURL(text) != nil }

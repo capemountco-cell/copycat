@@ -72,17 +72,16 @@ final class ClipTextTests: XCTestCase {
         XCTAssertEqual(ClipText.lineCount("\n\none\ntwo\n\nthree\n\n"), 4)
     }
 
-    func testLengthHint() {
-        XCTAssertEqual(ClipText.lengthHint(content: "a\nb\nc", kind: .text), "3 lines")
-        XCTAssertEqual(ClipText.lengthHint(content: "a", kind: .text), "1 line")
-        XCTAssertEqual(ClipText.lengthHint(content: "", kind: .text), "1 line")
-        XCTAssertEqual(ClipText.lengthHint(content: "https://a.com", kind: .link), "Link")
-        XCTAssertEqual(ClipText.lengthHint(content: "", kind: .image), "Image")
+    func testPreviewSkipsTheLineUsedAsTitle() {
+        XCTAssertEqual(ClipText.preview(custom: "", content: "Title\nline two\nline three", kind: .text), "line two\nline three")
+        XCTAssertNil(ClipText.preview(custom: "", content: "Only one line", kind: .text))
+        XCTAssertNil(ClipText.preview(custom: "", content: "   ", kind: .text))
     }
 
-    func testSizeSummary() {
-        XCTAssertEqual(ClipText.sizeSummary(content: "ab\ncd", kind: .text), "2 lines · 5 characters")
-        XCTAssertEqual(ClipText.sizeSummary(content: "x", kind: .text), "1 line · 1 character")
-        XCTAssertEqual(ClipText.sizeSummary(content: "https://a.com", kind: .link), "Link · 13 characters")
+    func testPreviewShowsEverythingWithCustomTitleOrLink() {
+        XCTAssertEqual(ClipText.preview(custom: "Password for iMac", content: "abc", kind: .text), "abc")
+        XCTAssertEqual(ClipText.preview(custom: "", content: "https://a.com/x", kind: .link), "https://a.com/x")
+        let long = String(repeating: "a", count: 120)
+        XCTAssertEqual(ClipText.preview(custom: "", content: long, kind: .text), long)
     }
 }

@@ -151,19 +151,22 @@ struct HomeView: View {
     }
 }
 
-/// One clip in a list. Collapsed by default; the chevron expands it in place.
+/// One clip in a list. Open by default with a preview of its text; the chevron collapses it.
 /// Touch and hold shows the whole clip. Swipe left to delete, like Mail.
 struct ClipRow: View {
     @Environment(AppModel.self) private var model
     let clip: Clip
     let categoryName: String?
 
-    private var expanded: Bool { model.expandedID == clip.id }
+    private var expanded: Bool { !model.collapsedIDs.contains(clip.id) }
+
+    private var preview: String? {
+        ClipText.preview(custom: clip.customTitle, content: clip.content, kind: clip.kind)
+    }
 
     private var meta: String {
         let when = clip.createdAt.formatted(.relative(presentation: .named))
-        let start = categoryName.map { "\($0) · \(when)" } ?? (when.prefix(1).uppercased() + when.dropFirst())
-        return start + " · " + ClipText.lengthHint(content: clip.content, kind: clip.kind)
+        return categoryName.map { "\($0) · \(when)" } ?? (when.prefix(1).uppercased() + when.dropFirst())
     }
 
     var body: some View {
@@ -171,11 +174,11 @@ struct ClipRow: View {
             HStack(spacing: 4) {
                 Button { model.sheet = .detail(clip.id) } label: {
                     HStack(spacing: 12) {
-                        if clip.kind == .image, !expanded, let image = clip.uiImage {
+                        if clip.kind == .image, let image = clip.uiImage {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: 44, height: 44)
+                                .frame(width: expanded ? 64 : 44, height: expanded ? 64 : 44)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .accessibilityHidden(true)
                         }
@@ -184,6 +187,14 @@ struct ClipRow: View {
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(Palette.text)
                                 .lineLimit(1)
+                            if expanded, let preview {
+                                Text(preview)
+                                    .font(.system(size: 15))
+                                    .lineSpacing(2)
+                                    .foregroundStyle(Palette.body)
+                                    .lineLimit(4)
+                                    .padding(.bottom, 2)
+                            }
                             HStack(spacing: 8) {
                                 Text(meta).lineLimit(1)
                                 if let reminder = model.reminderLabel(for: clip) {
@@ -211,6 +222,8 @@ struct ClipRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(expanded ? String("Collapse \(clip.title)") : String("Expand \(clip.title)"))
+                .opacity(preview == nil && clip.kind != .image ? 0 : 1)
+                .disabled(preview == nil && clip.kind != .image)
 
                 CircleIconButton(symbol: model.copiedID == clip.id ? "checkmark" : "doc.on.doc",
                                  label: "Copy \(clip.title)",
@@ -219,10 +232,6 @@ struct ClipRow: View {
                 }
             }
 
-            if expanded {
-                ExpandedClipPanel(clip: clip)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
         }
         .frame(minHeight: 44)
         .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
@@ -255,57 +264,6 @@ struct ClipRow: View {
         } preview: {
             ClipPeek(clip: clip, meta: meta)
         }
-    }
-}
-
-/// The inline panel under an expanded row: up to 8 lines, then a link to the full clip.
-struct ExpandedClipPanel: View {
-    @Environment(AppModel.self) private var model
-    let clip: Clip
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if clip.kind == .image, let image = clip.uiImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .accessibilityLabel(clip.title)
-            } else {
-                Text(clip.content)
-                    .font(.system(size: 15))
-                    .lineSpacing(4)
-                    .foregroundStyle(Palette.body)
-                    .lineLimit(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            Rectangle().fill(Palette.line).frame(height: 1)
-            HStack {
-                Text(ClipText.sizeSummary(content: clip.content, kind: clip.kind))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.muted)
-                Spacer()
-                Button { model.sheet = .detail(clip.id) } label: {
-                    HStack(spacing: 4) {
-                        Text("Open full clip")
-                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
-                    }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, -8)
-            .padding(.bottom, -6)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

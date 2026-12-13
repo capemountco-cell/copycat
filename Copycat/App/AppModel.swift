@@ -40,8 +40,8 @@ final class AppModel {
     var syncState: SyncState = .idle
     var clipboardKind: ClipKind?
     var copiedID: UUID?
-    /// The one clip row shown expanded on Home, if any.
-    var expandedID: UUID?
+    /// Rows the person has collapsed on Home. Every row is open by default.
+    var collapsedIDs: Set<UUID> = []
     @ObservationIgnored private var copiedTask: Task<Void, Never>?
 
     @ObservationIgnored let math = ReminderMath()
@@ -128,7 +128,7 @@ final class AppModel {
     }
 
     func toggleExpanded(_ clip: Clip) {
-        expandedID = expandedID == clip.id ? nil : clip.id
+        if collapsedIDs.contains(clip.id) { collapsedIDs.remove(clip.id) } else { collapsedIDs.insert(clip.id) }
     }
 
     func saveGeneralPasteboard() {
