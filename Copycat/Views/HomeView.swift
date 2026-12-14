@@ -45,10 +45,10 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .plainRow(top: 40, bottom: 0)
             } else if searching {
-                section("Results", rows: visible, hint: "Tap a row to expand")
+                section("Results", rows: visible)
             } else {
                 if !pinned.isEmpty { section("Pinned", rows: pinned, pinnedStyle: true) }
-                if !recent.isEmpty { section("Recent", rows: recent, hint: "Tap a row to expand") }
+                if !recent.isEmpty { section("Recent", rows: recent) }
             }
 
             if !visible.isEmpty {
@@ -123,24 +123,22 @@ struct HomeView: View {
 
     // MARK: Sections
 
+    /// A centred small-caps label with a thin line on each side.
     @ViewBuilder
-    private func section(_ title: String, rows: [Clip], hint: String? = nil, pinnedStyle: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            HStack(spacing: 6) {
-                if pinnedStyle {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .rotationEffect(.degrees(45))
-                }
-                Text(title).font(.system(size: 22, weight: .bold))
-            }
-            .foregroundStyle(pinnedStyle ? Palette.pinned : Palette.text)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if let hint { Text(hint).font(.system(size: 13)).foregroundStyle(Palette.muted) }
+    private func section(_ title: String, rows: [Clip], pinnedStyle: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+            Text(title.uppercased())
+                .font(.system(size: 13, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(pinnedStyle ? Palette.pinned : Palette.muted)
+                .fixedSize()
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(.isHeader)
+            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
         }
-        .plainRow(top: 22, bottom: 6)
+        .padding(.horizontal, 4)
+        .plainRow(top: 22, bottom: 8)
 
         ForEach(rows) { clip in
             ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
@@ -227,7 +225,7 @@ struct ClipRow: View {
                 .overlay {
                     if let color = clip.highlight {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(color.color, lineWidth: 1.5)
+                            .strokeBorder(color.color.opacity(0.35), lineWidth: 2)
                     } else {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .stroke(Color.white.opacity(0.06))
@@ -357,25 +355,16 @@ struct ClipContentsPanel: View {
     }
 }
 
-/// A row title. Highlighted clips get a small colour dot in front; the words stay white.
+/// A row title. The highlight is shown by the card outline; here it only adds to the spoken label.
 struct TitleText: View {
     let title: String
     let highlight: HighlightColor?
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let highlight {
-                Circle()
-                    .fill(highlight.color)
-                    .frame(width: 9, height: 9)
-                    .accessibilityHidden(true)
-            }
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .ignore)
+        Text(title)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
         .accessibilityLabel(highlight.map { "\(title), highlighted \($0.name)" } ?? title)
     }
 }
