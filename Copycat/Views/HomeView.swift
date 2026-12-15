@@ -169,10 +169,11 @@ struct ClipRow: View {
                         VStack(alignment: .leading, spacing: 3) {
                             TitleText(title: clip.listTitle, highlight: clip.highlight)
                             HStack(spacing: 8) {
-                                Text(meta).lineLimit(1)
                                 if let reminder = model.reminderLabel(for: clip) {
                                     ReminderBadge(text: reminder)
+                                        .layoutPriority(1)
                                 }
+                                Text(meta).lineLimit(1)
                             }
                             .font(.system(size: 14))
                             .foregroundStyle(Palette.muted)
