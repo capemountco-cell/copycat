@@ -16,12 +16,6 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Settings")
-                    .font(.system(size: 28, weight: .bold))
-                    .tracking(-0.8)
-                    .foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-
                 group("Reminders") {
                     row(title: "Notifications", detail: notificationText) {
                         if notificationStatus == .denied {

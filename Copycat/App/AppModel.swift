@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import WidgetKit
 
-enum AppTab: Hashable { case clips, categories, settings }
+enum AppTab: Hashable { case clips, settings }
 
 enum AppSheet: Identifiable {
     case newClip(prefill: ImportedClip?)

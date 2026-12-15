@@ -22,17 +22,6 @@ struct CategoriesView: View {
     var body: some View {
         NavigationStack {
             List {
-                HStack {
-                    Text("Categories")
-                        .font(.system(size: 28, weight: .bold))
-                        .tracking(-0.8)
-                        .foregroundStyle(Palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    CircleIconButton(symbol: "plus", label: "New category") { showNew = true }
-                }
-                .plainRow(top: 8, bottom: 8)
-
                 remindersRow.plainRow(top: 8, bottom: 8)
 
                 ForEach(categories) { category in
@@ -63,6 +52,18 @@ struct CategoriesView: View {
                             .tint(Palette.danger)
                     }
                 }
+
+                Button { showNew = true } label: {
+                    Label("New category", systemImage: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .plainRow(top: 16, bottom: 16)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

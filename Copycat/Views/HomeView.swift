@@ -70,17 +70,7 @@ struct HomeView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("Copycat")
-                    .font(.system(size: 28, weight: .bold))
-                    .tracking(-0.8)
-                    .foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                CircleIconButton(symbol: "plus", label: "New clip") { model.sheet = .newClip(prefill: nil) }
-            }
-
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .semibold))
