@@ -1,11 +1,9 @@
 // copycat-ai: "Break it down" and "Brain dump" for Copycat to-dos.
 // Deployed as the `copycat-ai` edge function (verify_jwt off). Each install proves who it is
-// with the same device id + secret it uses for backup. The Anthropic key lives only in the
-// function's secrets (ANTHROPIC_API_KEY) and never reaches the phone.
+// with the same device id + secret it uses for backup. The OpenAI key lives only in the
+// function's secrets (OPENAI_API_KEY) and never reaches the phone.
+// OPENAI_MODEL is optional; it defaults to DEFAULT_MODEL.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import Anthropic from "npm:@anthropic-ai/sdk";
-import { zodOutputFormat } from "npm:@anthropic-ai/sdk/helpers/zod";
-import { z } from "npm:zod";
 
 const MAX_TEXT = 4000;
 const DAILY_LIMIT = 150;
@@ -29,8 +27,47 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 const ID_PATTERN = /^[A-Za-z0-9-]{16,64}$/;
 
-const StepsSchema = z.object({ steps: z.array(z.string()) });
-const TasksSchema = z.object({ tasks: z.array(z.string()) });
+const DEFAULT_MODEL = "gpt-4o-mini";
+
+// Asks OpenAI for a JSON object with one string-array field, enforced by a strict JSON schema.
+async function askForList(apiKey: string, system: string, user: string, field: string): Promise<string[]> {
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: Deno.env.get("OPENAI_MODEL") || DEFAULT_MODEL,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: field,
+          strict: true,
+          schema: {
+            type: "object",
+            properties: { [field]: { type: "array", items: { type: "string" } } },
+            required: [field],
+            additionalProperties: false,
+          },
+        },
+      },
+    }),
+  });
+  if (res.status === 401) throw new AIError(503, "no_key", "AI isn't set up on the server yet.");
+  if (res.status === 429) throw new AIError(429, undefined, "Busy right now. Try again in a minute.");
+  if (!res.ok) throw new AIError(502, undefined, "The AI didn't answer. Try again.");
+  const data = await res.json();
+  const message = data?.choices?.[0]?.message;
+  if (!message || message.refusal || !message.content) throw new AIError(422, undefined, "Couldn't work with that one.");
+  const parsed = JSON.parse(message.content);
+  const list = Array.isArray(parsed?.[field]) ? parsed[field] : [];
+  return list.filter((x: unknown): x is string => typeof x === "string").map((x: string) => x.trim()).filter(Boolean);
+}
+
+class AIError extends Error {
+  constructor(public status: number, public code: string | undefined, message: string) {
+    super(message);
+  }
+}
 
 const DETAIL: Record<string, string> = {
   few: "Use 3 to 4 broad steps.",
@@ -66,7 +103,7 @@ Deno.serve(async (req) => {
     return json(400, { ok: false, error: "Unknown action." });
   }
 
-  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  const apiKey = Deno.env.get("OPENAI_API_KEY");
   if (action === "status") return json(200, { ok: true, ready: !!apiKey });
 
   const text = (body.text ?? "").trim();
@@ -93,43 +130,18 @@ Deno.serve(async (req) => {
   if (usageError) return json(500, { ok: false, error: "Could not reach the server." });
   if (used === false) return json(429, { ok: false, error: "You've hit today's limit. Try again tomorrow." });
 
-  const client = new Anthropic({ apiKey });
   try {
     if (action === "breakdown") {
       const detail = DETAIL[body.detail ?? "normal"] ?? DETAIL.normal;
       const context = (body.context ?? "").trim().slice(0, 1000);
       const prompt = `To-do: ${text}` + (context ? `\nSteps already listed (don't repeat them):\n${context}` : "") + `\n\n${detail}`;
-      const response = await client.messages.parse({
-        model: "claude-opus-5-5",
-        max_tokens: 4000,
-        thinking: { type: "adaptive" },
-        output_config: { effort: "low", format: zodOutputFormat(StepsSchema) },
-        system: BREAKDOWN_SYSTEM,
-        messages: [{ role: "user", content: prompt }],
-      });
-      if (response.stop_reason === "refusal" || !response.parsed_output) {
-        return json(422, { ok: false, error: "Couldn't break that one down." });
-      }
-      const steps = response.parsed_output.steps.map((s) => s.trim()).filter(Boolean).slice(0, 15);
-      return json(200, { ok: true, steps });
+      const steps = await askForList(apiKey, BREAKDOWN_SYSTEM, prompt, "steps");
+      return json(200, { ok: true, steps: steps.slice(0, 15) });
     }
-    const response = await client.messages.parse({
-      model: "claude-opus-5-5",
-      max_tokens: 8000,
-      thinking: { type: "adaptive" },
-      output_config: { effort: "low", format: zodOutputFormat(TasksSchema) },
-      system: COMPILE_SYSTEM,
-      messages: [{ role: "user", content: text }],
-    });
-    if (response.stop_reason === "refusal" || !response.parsed_output) {
-      return json(422, { ok: false, error: "Couldn't sort that into to-dos." });
-    }
-    const tasks = response.parsed_output.tasks.map((s) => s.trim()).filter(Boolean).slice(0, 40);
-    return json(200, { ok: true, tasks });
+    const tasks = await askForList(apiKey, COMPILE_SYSTEM, text, "tasks");
+    return json(200, { ok: true, tasks: tasks.slice(0, 40) });
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) return json(429, { ok: false, error: "Busy right now. Try again in a minute." });
-    if (err instanceof Anthropic.AuthenticationError) return json(503, { ok: false, code: "no_key", error: "AI isn't set up on the server yet." });
-    if (err instanceof Anthropic.APIError) return json(502, { ok: false, error: "The AI didn't answer. Try again." });
+    if (err instanceof AIError) return json(err.status, { ok: false, code: err.code, error: err.message });
     return json(500, { ok: false, error: "Something went wrong." });
   }
 });
