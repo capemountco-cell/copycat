@@ -214,15 +214,19 @@ final class AppModel {
     func steps(of todo: Clip) -> [Clip] {
         guard let context else { return [] }
         let id: UUID? = todo.id
-        let all = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.parentID == id && $0.deletedAt == nil }))) ?? []
-        return all.sorted { ($0.sortIndex, $0.createdAt) < ($1.sortIndex, $1.createdAt) }
+        let predicate = #Predicate<Clip> { clip in clip.parentID == id }
+        let all = ((try? context.fetch(FetchDescriptor<Clip>(predicate: predicate))) ?? []).filter { $0.deletedAt == nil }
+        return all.sorted { a, b in
+            a.sortIndex != b.sortIndex ? a.sortIndex < b.sortIndex : a.createdAt < b.createdAt
+        }
     }
 
     /// Brings back the steps removed together with their to-do.
     private func restoreSteps(of todo: Clip) {
         guard let context, let when = todo.deletedAt else { return }
         let id: UUID? = todo.id
-        let all = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.parentID == id }))) ?? []
+        let predicate = #Predicate<Clip> { clip in clip.parentID == id }
+        let all = (try? context.fetch(FetchDescriptor<Clip>(predicate: predicate))) ?? []
         for step in all where step.deletedAt.map({ abs($0.timeIntervalSince(when)) < 1 }) == true {
             step.deletedAt = nil
             step.touch()
@@ -292,9 +296,9 @@ final class AppModel {
     func expireTodos(now: Date = .now) {
         guard let context else { return }
         let kind = ClipKind.todo.rawValue
-        let todos = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate {
-            $0.kindRaw == kind && $0.deletedAt == nil && $0.parentID == nil && $0.remindAt != nil
-        }))) ?? []
+        let predicate = #Predicate<Clip> { clip in clip.kindRaw == kind && clip.deletedAt == nil }
+        let todos = ((try? context.fetch(FetchDescriptor<Clip>(predicate: predicate))) ?? [])
+            .filter { $0.parentID == nil && $0.remindAt != nil }
         let expired = todos.filter { TodoLogic.isExpired(remindAt: $0.remindAt, rule: $0.repeatRule, now: now) }
         guard !expired.isEmpty else { return }
         for todo in expired {
@@ -403,9 +407,8 @@ final class AppModel {
 
     func rescheduleAllReminders() {
         guard let context else { return }
-        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate {
-            $0.deletedAt == nil && $0.remindAt != nil && $0.parentID == nil
-        }))) ?? []
+        let predicate = #Predicate<Clip> { clip in clip.deletedAt == nil && clip.remindAt != nil }
+        let clips = ((try? context.fetch(FetchDescriptor<Clip>(predicate: predicate))) ?? []).filter { $0.parentID == nil }
         ReminderScheduler.cancelAll()
         clips.forEach(scheduleReminder(for:))
     }
@@ -501,7 +504,8 @@ final class AppModel {
 
     func publishWidgets() {
         guard let context else { return }
-        var descriptor = FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil && $0.parentID == nil },
+        let topLevel = #Predicate<Clip> { clip in clip.deletedAt == nil && clip.parentID == nil }
+        var descriptor = FetchDescriptor<Clip>(predicate: topLevel,
                                                sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         descriptor.fetchLimit = 40
         let clips = (try? context.fetch(descriptor)) ?? []
