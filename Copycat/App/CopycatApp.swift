@@ -47,17 +47,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        if notification.request.content.categoryIdentifier == ReminderScheduler.todoCategoryID {
+            await MainActor.run { model?.expireTodos() }
+        }
+        return [.banner, .sound, .list]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let raw = response.notification.request.content.userInfo["clipID"] as? String,
               let id = UUID(uuidString: raw) else { return }
-        let copy = response.actionIdentifier == ReminderScheduler.copyActionID
+        let action = response.actionIdentifier
         await MainActor.run {
-            model?.handle(copy ? .copy(id) : .open(id))
+            guard let model else { return }
+            if let todo = model.clip(id), todo.isTodo, todo.deletedAt == nil {
+                if action == ReminderScheduler.completeActionID {
+                    model.complete(todo)
+                } else {
+                    // The reminder has gone off, so the to-do is over; the toast offers Undo.
+                    model.tab = .clips
+                    model.expireTodos()
+                }
+                return
+            }
+            model.handle(action == ReminderScheduler.copyActionID ? .copy(id) : .open(id))
             // A one-off reminder that has fired is done; clear it so the amber label goes away.
-            if let model, let clip = model.clip(id), clip.repeatRule == .once,
+            if let clip = model.clip(id), clip.repeatRule == .once,
                let at = clip.remindAt, at <= .now {
                 model.clearReminder(clip)
             }

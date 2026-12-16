@@ -34,6 +34,8 @@ final class SyncTests: XCTestCase {
         let decoded = try JSONValue.from(old).decode(ClipPayload.self)
         XCTAssertNil(decoded.highlighted)
         XCTAssertNil(decoded.highlightColor)
+        XCTAssertNil(decoded.parentID)
+        XCTAssertNil(decoded.done)
         XCTAssertEqual(decoded.content, "x")
     }
 

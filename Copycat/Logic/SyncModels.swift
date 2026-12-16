@@ -16,6 +16,9 @@ struct ClipPayload: Codable, Equatable {
     var highlighted: Bool?
     var sensitivity: String?
     var highlightColor: String?
+    var parentID: UUID?
+    var done: Bool?
+    var sortIndex: Int?
 }
 
 struct CategoryPayload: Codable, Equatable {

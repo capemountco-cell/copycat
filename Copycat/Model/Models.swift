@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum ClipKind: String, Codable, CaseIterable, Identifiable {
-    case text, link, image
+    case text, link, image, todo
     var id: String { rawValue }
 
     var label: String {
@@ -10,6 +10,7 @@ enum ClipKind: String, Codable, CaseIterable, Identifiable {
         case .text: return "Text"
         case .link: return "Link"
         case .image: return "Image"
+        case .todo: return "To-do"
         }
     }
 
@@ -18,6 +19,7 @@ enum ClipKind: String, Codable, CaseIterable, Identifiable {
         case .text: return "text.alignleft"
         case .link: return "link"
         case .image: return "photo"
+        case .todo: return "checklist"
         }
     }
 }
@@ -65,6 +67,12 @@ final class Clip {
     var updatedAt: Date
     /// Soft delete, so Undo works and the deletion can sync.
     var deletedAt: Date?
+    /// For a step of a to-do: the to-do it belongs to. Steps never show on Home.
+    var parentID: UUID? = nil
+    /// To-dos and steps: ticked off.
+    var done: Bool = false
+    /// Order of a step inside its to-do.
+    var sortIndex: Int = 0
 
     init(
         id: UUID = UUID(),
@@ -77,7 +85,9 @@ final class Clip {
         pinned: Bool = false,
         remindAt: Date? = nil,
         repeatRule: RepeatRule = .once,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        parentID: UUID? = nil,
+        sortIndex: Int = 0
     ) {
         self.id = id
         self.kindRaw = kind.rawValue
@@ -92,7 +102,12 @@ final class Clip {
         self.createdAt = createdAt
         self.updatedAt = createdAt
         self.deletedAt = nil
+        self.parentID = parentID
+        self.done = false
+        self.sortIndex = sortIndex
     }
+
+    var isTodo: Bool { kind == .todo }
 
     var kind: ClipKind {
         get { ClipKind(rawValue: kindRaw) ?? .text }

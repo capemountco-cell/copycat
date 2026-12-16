@@ -5,6 +5,7 @@ enum SyncConfig {
     /// The publishable key is meant for apps; the service-role key stays in the edge function.
     static let endpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/copycat-sync")!
     static let publishableKey = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M"
+    static let aiEndpoint = URL(string: "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/copycat-ai")!
 }
 
 enum SyncError: LocalizedError {
@@ -94,7 +95,8 @@ final class SyncEngine {
                 categoryID: clip.categoryID, tags: clip.tags, pinned: clip.pinned,
                 remindAt: clip.remindAt, repeatRule: clip.repeatRaw, createdAt: clip.createdAt,
                 hasImage: clip.imageData != nil, highlighted: clip.highlighted,
-                sensitivity: clip.sensitivityRaw, highlightColor: clip.highlightColorRaw
+                sensitivity: clip.sensitivityRaw, highlightColor: clip.highlightColorRaw,
+                parentID: clip.parentID, done: clip.done, sortIndex: clip.sortIndex
             )
             items.append(SyncItem(id: clip.id, kind: .clip, payload: try JSONValue.from(payload),
                                   updatedAt: clip.updatedAt, deleted: clip.deletedAt != nil))
@@ -163,6 +165,9 @@ final class SyncEngine {
         clip.highlighted = payload.highlighted ?? false
         clip.sensitivityRaw = payload.sensitivity ?? "auto"
         clip.highlightColorRaw = HighlightColor(stored: payload.highlightColor).rawValue
+        clip.parentID = payload.parentID
+        clip.done = payload.done ?? false
+        clip.sortIndex = payload.sortIndex ?? 0
         clip.remindAt = payload.remindAt
         clip.repeatRaw = payload.repeatRule
         clip.createdAt = payload.createdAt

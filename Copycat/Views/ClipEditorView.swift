@@ -13,7 +13,7 @@ struct ClipEditorView: View {
     let editingID: UUID?
     let prefill: ImportedClip?
 
-    @State private var kind: ClipKind = .text
+    @State private var mode: EditorMode = .text
     @State private var content = ""
     @State private var link = ""
     @State private var note = ""
@@ -33,20 +33,43 @@ struct ClipEditorView: View {
 
     private enum Field { case content, link, note, title, tags }
 
+    /// Media covers both links and images; which one is decided by what's filled in.
+    private var kind: ClipKind {
+        switch mode {
+        case .text: return .text
+        case .media: return imageData != nil ? .image : .link
+        case .todo: return .todo
+        }
+    }
+
     private var canSave: Bool {
         switch kind {
         case .text: return !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .link: return ClipText.normalizedURL(link) != nil
         case .image: return imageData != nil
+        case .todo: return false
         }
     }
 
+    private var modes: [(EditorMode, String, String?)] {
+        let all: [EditorMode] = editingID == nil ? [.text, .media, .todo] : [.text, .media]
+        return all.map { ($0, $0.label, $0.symbol) }
+    }
+
     var body: some View {
+        if mode == .todo {
+            TodoComposer(mode: $mode, modes: modes)
+        } else {
+            clipForm
+        }
+    }
+
+    private var clipForm: some View {
         VStack(spacing: 0) {
             topBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Segmented(options: ClipKind.allCases.map { ($0, $0.label, $0.symbol) }, selection: $kind)
+                    Segmented(options: modes, selection: $mode)
                     contentField
                     titleField
                     categoryField
@@ -109,6 +132,8 @@ struct ClipEditorView: View {
     @ViewBuilder
     private var contentField: some View {
         switch kind {
+        case .todo:
+            EmptyView()
         case .text:
             VStack(alignment: .leading, spacing: 0) {
                 FieldLabel(text: "Text").padding(.horizontal, 14).padding(.top, 12)
@@ -146,6 +171,10 @@ struct ClipEditorView: View {
                 pasteFooter(types: [.url, .plainText])
             }
             .fieldBackground(radius: 16)
+            VStack(alignment: .leading, spacing: 8) {
+                FieldLabel(text: "Or an image")
+                imageButtons
+            }
         case .image:
             VStack(alignment: .leading, spacing: 12) {
                 if let imageData, let image = UIImage(data: imageData) {
@@ -165,23 +194,7 @@ struct ClipEditorView: View {
                             .accessibilityLabel("Remove image")
                         }
                 }
-                HStack(spacing: 10) {
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Label("Choose photo", systemImage: "photo.on.rectangle")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    PasteButton(supportedContentTypes: [.image]) { providers in
-                        Task { @MainActor in
-                            if let imported = await ClipboardImporter.load(from: providers), imported.kind == .image {
-                                imageData = imported.imageData
-                            }
-                        }
-                    }
-                    .buttonBorderShape(.capsule)
-                    .tint(Palette.raised)
-                    .labelStyle(.titleAndIcon)
-                }
+                imageButtons
                 VStack(alignment: .leading, spacing: 8) {
                     FieldLabel(text: "Note · optional")
                     TextField("", text: $note, prompt: Text("What is this image?").foregroundStyle(Palette.muted))
@@ -196,6 +209,26 @@ struct ClipEditorView: View {
         }
     }
 
+    private var imageButtons: some View {
+        HStack(spacing: 10) {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label("Choose photo", systemImage: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            PasteButton(supportedContentTypes: [.image]) { providers in
+                Task { @MainActor in
+                    if let imported = await ClipboardImporter.load(from: providers), imported.kind == .image {
+                        imageData = imported.imageData
+                    }
+                }
+            }
+            .buttonBorderShape(.capsule)
+            .tint(Palette.raised)
+            .labelStyle(.titleAndIcon)
+        }
+    }
+
     private func pasteFooter(types: [UTType]) -> some View {
         HStack {
             Text(model.clipboardKind == nil ? "Paste replaces what's here" : "Clipboard has \(model.clipboardKind == .image ? "an image" : "text")")
@@ -207,7 +240,7 @@ struct ClipEditorView: View {
                     guard let imported = await ClipboardImporter.load(from: providers) else { return }
                     if imported.kind == .link {
                         link = imported.content
-                        if kind == .text { content = imported.content }
+                        if mode == .text { content = imported.content }
                     } else {
                         content = imported.content
                     }
@@ -349,9 +382,9 @@ struct ClipEditorView: View {
         guard !loaded else { return }
         loaded = true
         if let editingID, let clip = model.clip(editingID) {
-            kind = clip.kind
+            mode = EditorMode(clip.kind)
             switch clip.kind {
-            case .text: content = clip.content
+            case .text, .todo: content = clip.content
             case .link: link = clip.content
             case .image: note = clip.content; imageData = clip.imageData
             }
@@ -366,9 +399,9 @@ struct ClipEditorView: View {
         }
         categoryID = model.chip
         if let prefill {
-            kind = prefill.kind
+            mode = EditorMode(prefill.kind)
             switch prefill.kind {
-            case .text: content = prefill.content
+            case .text, .todo: content = prefill.content
             case .link: link = prefill.content
             case .image: imageData = prefill.imageData
             }
@@ -382,7 +415,7 @@ struct ClipEditorView: View {
         guard canSave else { return }
         let body: String
         switch kind {
-        case .text: body = content
+        case .text, .todo: body = content
         case .link: body = ClipText.normalizedURL(link)?.absoluteString ?? link
         case .image: body = note.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -417,5 +450,34 @@ struct ClipEditorView: View {
             }
         }
         dismiss()
+    }
+}
+
+/// The three choices at the top of New clip.
+enum EditorMode: Hashable {
+    case text, media, todo
+
+    init(_ kind: ClipKind) {
+        switch kind {
+        case .text: self = .text
+        case .link, .image: self = .media
+        case .todo: self = .todo
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .text: return "Text"
+        case .media: return "Media"
+        case .todo: return "To-do"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .text: return "text.alignleft"
+        case .media: return "photo.on.rectangle"
+        case .todo: return "checklist"
+        }
     }
 }

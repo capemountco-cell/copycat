@@ -112,3 +112,28 @@ jobs:
           R3=$(call "{\"action\":\"delete\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\"}")
           echo "$R3"
           echo "$R3" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"], r'
+      - name: To-do AI (Break it down, Brain dump)
+        env:
+          URL: https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/copycat-ai
+          SYNC: https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/copycat-sync
+          KEY: sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M
+        run: |
+          set -euo pipefail
+          ID="ci-$(cat /proc/sys/kernel/random/uuid)"
+          SECRET="$(head -c 32 /dev/urandom | base64 | tr -d '/+=')"
+          call() { curl -sS -m 90 -X POST "$1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H 'content-type: application/json' -d "$2"; }
+          S=$(call "$URL" "{\"action\":\"status\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\"}")
+          echo "status: $S"
+          READY=$(echo "$S" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ready"])')
+          C=$(call "$URL" "{\"action\":\"compile\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\",\"text\":\"call mom tomorrow, renew passport and buy milk\"}")
+          echo "compile: $C"
+          if [ "$READY" = "True" ]; then
+            echo "$C" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and len(r["tasks"])>=2, r'
+            B=$(call "$URL" "{\"action\":\"breakdown\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\",\"text\":\"Clean the garage\",\"detail\":\"normal\"}")
+            echo "breakdown: $B"
+            echo "$B" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and len(r["steps"])>=2, r'
+            call "$SYNC" "{\"action\":\"delete\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\"}"
+          else
+            echo "::warning::ANTHROPIC_API_KEY is not set on the copycat-ai function yet; the app falls back to splitting by line."
+            echo "$C" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("code")=="no_key", r'
+          fi

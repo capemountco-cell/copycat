@@ -8,9 +8,11 @@ enum AppSheet: Identifiable {
     case newClip(prefill: ImportedClip?)
     case edit(UUID)
     case detail(UUID)
+    case todo(UUID)
 
     var id: String {
         switch self {
+        case .todo(let id): return "todo-\(id)"
         case .newClip: return "new"
         case .edit(let id): return "edit-\(id)"
         case .detail(let id): return "detail-\(id)"
@@ -19,7 +21,7 @@ enum AppSheet: Identifiable {
 }
 
 struct Toast: Identifiable, Equatable {
-    enum Style: Equatable { case copied, undo(UUID), saved(UUID), message }
+    enum Style: Equatable { case copied, undo(UUID), saved(UUID), completed(UUID), expired(UUID), message }
     let id = UUID()
     var text: String
     var style: Style
@@ -88,7 +90,7 @@ final class AppModel {
             if let data = clip.imageData, let image = UIImage(data: data) { board.image = image }
         case .link:
             if let url = clip.url { board.url = url; board.string = url.absoluteString } else { board.string = clip.content }
-        case .text:
+        case .text, .todo:
             board.string = clip.content
         }
         ownChangeCount = board.changeCount
@@ -185,21 +187,179 @@ final class AppModel {
     }
 
     func delete(_ clip: Clip) {
-        clip.deletedAt = .now
+        let now = Date()
+        clip.deletedAt = now
         clip.touch()
+        for step in steps(of: clip) { step.deletedAt = now; step.touch() }
         ReminderScheduler.cancel(id: clip.id)
         if case .detail(let current)? = sheet, current == clip.id { sheet = nil }
+        if case .todo(let current)? = sheet, current == clip.id { sheet = nil }
         didChange()
-        show(Toast(text: "Clip deleted", style: .undo(clip.id)))
+        show(Toast(text: clip.isTodo ? "To-do deleted" : "Clip deleted", style: .undo(clip.id)))
     }
 
     func undoDelete(_ id: UUID) {
         guard let clip = clip(id) else { return }
+        restoreSteps(of: clip)
         clip.deletedAt = nil
         clip.touch()
         scheduleReminder(for: clip)
         didChange()
         toast = nil
+    }
+
+    // MARK: To-dos
+
+    /// The steps of a to-do, in order (deleted ones left out).
+    func steps(of todo: Clip) -> [Clip] {
+        guard let context else { return [] }
+        let id: UUID? = todo.id
+        let all = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.parentID == id && $0.deletedAt == nil }))) ?? []
+        return all.sorted { ($0.sortIndex, $0.createdAt) < ($1.sortIndex, $1.createdAt) }
+    }
+
+    /// Brings back the steps removed together with their to-do.
+    private func restoreSteps(of todo: Clip) {
+        guard let context, let when = todo.deletedAt else { return }
+        let id: UUID? = todo.id
+        let all = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.parentID == id }))) ?? []
+        for step in all where step.deletedAt.map({ abs($0.timeIntervalSince(when)) < 1 }) == true {
+            step.deletedAt = nil
+            step.touch()
+        }
+    }
+
+    @discardableResult
+    func addTodo(_ title: String, remindAt: Date?, rule: RepeatRule = .once) -> Clip? {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let context else { return nil }
+        let todo = Clip(kind: .todo, content: text, remindAt: remindAt, repeatRule: remindAt == nil ? .once : rule)
+        context.insert(todo)
+        if remindAt != nil {
+            Task { _ = await ReminderScheduler.requestAuthorization(); scheduleReminder(for: todo) }
+        }
+        didChange()
+        return todo
+    }
+
+    /// Adds several to-dos at once (from a brain dump). Later ones are a moment older so the list keeps their order.
+    func addTodos(_ titles: [String], remindAt: Date?) {
+        guard let context else { return }
+        let base = Date()
+        var added = 0
+        for (index, title) in titles.enumerated() {
+            let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let todo = Clip(kind: .todo, content: text, remindAt: remindAt,
+                            createdAt: base.addingTimeInterval(-Double(index) * 0.001))
+            context.insert(todo)
+            added += 1
+        }
+        guard added > 0 else { return }
+        didChange()
+        if remindAt != nil {
+            Task { _ = await ReminderScheduler.requestAuthorization(); rescheduleAllReminders() }
+        }
+        show(Toast(text: "Added \(ClipText.plural(added, "to-do"))", style: .message))
+    }
+
+    /// Tick the circle: the to-do is done and leaves the list (Undo brings it back).
+    func complete(_ todo: Clip) {
+        let now = Date()
+        todo.done = true
+        todo.deletedAt = now
+        todo.touch()
+        for step in steps(of: todo) { step.deletedAt = now; step.touch() }
+        ReminderScheduler.cancel(id: todo.id)
+        if case .todo(let current)? = sheet, current == todo.id { sheet = nil }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        didChange()
+        show(Toast(text: "Completed · \(todo.title)", style: .completed(todo.id)))
+    }
+
+    func undoComplete(_ id: UUID) {
+        guard let todo = clip(id) else { return }
+        restoreSteps(of: todo)
+        todo.done = false
+        todo.deletedAt = nil
+        todo.touch()
+        scheduleReminder(for: todo)
+        didChange()
+        toast = nil
+    }
+
+    /// One-off to-dos whose reminder has gone off are over: remove them.
+    func expireTodos(now: Date = .now) {
+        guard let context else { return }
+        let kind = ClipKind.todo.rawValue
+        let todos = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate {
+            $0.kindRaw == kind && $0.deletedAt == nil && $0.parentID == nil && $0.remindAt != nil
+        }))) ?? []
+        let expired = todos.filter { TodoLogic.isExpired(remindAt: $0.remindAt, rule: $0.repeatRule, now: now) }
+        guard !expired.isEmpty else { return }
+        for todo in expired {
+            todo.deletedAt = now
+            todo.touch()
+            for step in steps(of: todo) { step.deletedAt = now; step.touch() }
+            if case .todo(let current)? = sheet, current == todo.id { sheet = nil }
+        }
+        didChange()
+        if expired.count == 1, let only = expired.first {
+            show(Toast(text: "Reminder done · \(only.title)", style: .expired(only.id)))
+        } else {
+            show(Toast(text: "\(ClipText.plural(expired.count, "to-do")) finished their reminders", style: .message))
+        }
+    }
+
+    /// Undo for an expired to-do: it comes back without a time, so it stays until ticked off.
+    func undoExpire(_ id: UUID) {
+        guard let todo = clip(id) else { return }
+        restoreSteps(of: todo)
+        todo.deletedAt = nil
+        todo.remindAt = nil
+        todo.repeatRule = .once
+        todo.touch()
+        didChange()
+        toast = nil
+    }
+
+    func addStep(_ text: String, to todo: Clip) {
+        addSteps([text], to: todo)
+    }
+
+    func addSteps(_ texts: [String], to todo: Clip) {
+        guard let context else { return }
+        var next = (steps(of: todo).map(\.sortIndex).max() ?? -1) + 1
+        for text in texts {
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+            context.insert(Clip(kind: .todo, content: value, parentID: todo.id, sortIndex: next))
+            next += 1
+        }
+        todo.touch()
+        didChange()
+    }
+
+    func toggleStep(_ step: Clip) {
+        step.done.toggle()
+        step.touch()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        didChange()
+    }
+
+    func deleteStep(_ step: Clip) {
+        step.deletedAt = .now
+        step.touch()
+        didChange()
+    }
+
+    func rename(_ clip: Clip, to text: String) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, value != clip.content else { return }
+        clip.content = value
+        clip.touch()
+        if clip.remindAt != nil { scheduleReminder(for: clip) }
+        didChange()
     }
 
     func setReminder(_ clip: Clip, at date: Date, rule: RepeatRule) {
@@ -229,6 +389,13 @@ final class AppModel {
             ReminderScheduler.cancel(id: clip.id)
             return
         }
+        if clip.isTodo {
+            let count = steps(of: clip).filter { !$0.done }.count
+            ReminderScheduler.schedule(id: clip.id, title: clip.title,
+                                       body: count > 0 ? "To-do · \(ClipText.plural(count, "step")) left" : "To-do",
+                                       anchor: anchor, rule: clip.repeatRule, math: math, todo: true)
+            return
+        }
         let body = clip.kind == .image ? (clip.content.isEmpty ? "Image" : clip.content) : clip.content
         ReminderScheduler.schedule(id: clip.id, title: clip.title, body: String(body.prefix(180)),
                                    anchor: anchor, rule: clip.repeatRule, math: math)
@@ -236,7 +403,9 @@ final class AppModel {
 
     func rescheduleAllReminders() {
         guard let context else { return }
-        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil && $0.remindAt != nil }))) ?? []
+        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.remindAt != nil && $0.parentID == nil
+        }))) ?? []
         ReminderScheduler.cancelAll()
         clips.forEach(scheduleReminder(for:))
     }
@@ -296,7 +465,7 @@ final class AppModel {
         case .open(let id):
             guard let found = clip(id), found.deletedAt == nil else { return }
             tab = .clips
-            sheet = .detail(id)
+            sheet = found.isTodo ? .todo(id) : .detail(id)
         case .copy(let id):
             guard let clip = clip(id), clip.deletedAt == nil else { return }
             tab = .clips
@@ -311,7 +480,7 @@ final class AppModel {
         toastTask?.cancel()
         let seconds: UInt64 = {
             switch toast.style {
-            case .undo, .saved: return 4
+            case .undo, .saved, .completed, .expired: return 4
             case .copied, .message: return 2
             }
         }()
@@ -332,7 +501,7 @@ final class AppModel {
 
     func publishWidgets() {
         guard let context else { return }
-        var descriptor = FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil },
+        var descriptor = FetchDescriptor<Clip>(predicate: #Predicate { $0.deletedAt == nil && $0.parentID == nil },
                                                sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
         descriptor.fetchLimit = 40
         let clips = (try? context.fetch(descriptor)) ?? []

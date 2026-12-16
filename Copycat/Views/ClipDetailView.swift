@@ -117,7 +117,7 @@ struct ClipDetailView: View {
     @ViewBuilder
     private func body(of clip: Clip) -> some View {
         switch clip.kind {
-        case .text:
+        case .text, .todo:
             Text(clip.content)
                 .font(.system(size: 16))
                 .lineSpacing(5)

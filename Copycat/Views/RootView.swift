@@ -22,6 +22,7 @@ struct RootView: View {
                 case .newClip(let prefill): ClipEditorView(editingID: nil, prefill: prefill)
                 case .edit(let id): ClipEditorView(editingID: id, prefill: nil)
                 case .detail(let id): ClipDetailView(clipID: id)
+                case .todo(let id): TodoDetailView(todoID: id)
                 }
             }
             .environment(model)
@@ -32,6 +33,7 @@ struct RootView: View {
             if phase == .active {
                 model.refreshClipboard()
                 model.purgeOldDeletions()
+                model.expireTodos()
                 model.publishWidgets()
                 Task { await model.syncNow() }
             }
@@ -40,6 +42,13 @@ struct RootView: View {
             model.refreshClipboard()
         }
         .task { await model.syncNow() }
+        .task {
+            // While the app is open, to-dos whose reminder time passes are removed as it happens.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if scenePhase == .active { model.expireTodos() }
+            }
+        }
     }
 
     private func screen(_ view: some View, for tab: AppTab) -> some View {

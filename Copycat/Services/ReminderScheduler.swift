@@ -5,11 +5,15 @@ import UserNotifications
 enum ReminderScheduler {
     static let categoryID = "COPYCAT_REMINDER"
     static let copyActionID = "COPY"
+    static let todoCategoryID = "COPYCAT_TODO"
+    static let completeActionID = "COMPLETE"
 
     static func registerCategories() {
         let copy = UNNotificationAction(identifier: copyActionID, title: "Copy", options: [.foreground])
         let category = UNNotificationCategory(identifier: categoryID, actions: [copy], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let complete = UNNotificationAction(identifier: completeActionID, title: "Completed", options: [])
+        let todo = UNNotificationCategory(identifier: todoCategoryID, actions: [complete], intentIdentifiers: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category, todo])
     }
 
     /// Asks for permission the first time; returns whether notifications can be shown.
@@ -28,7 +32,8 @@ enum ReminderScheduler {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
-    static func schedule(id: UUID, title: String, body: String, anchor: Date, rule: RepeatRule, math: ReminderMath = ReminderMath()) {
+    static func schedule(id: UUID, title: String, body: String, anchor: Date, rule: RepeatRule, math: ReminderMath = ReminderMath(),
+                         todo: Bool = false) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
         guard math.nextOccurrence(anchor: anchor, rule: rule, after: .now) != nil else { return }
@@ -36,7 +41,7 @@ enum ReminderScheduler {
         content.title = title
         content.body = body.isEmpty ? "Tap to open the clip." : body
         content.sound = .default
-        content.categoryIdentifier = categoryID
+        content.categoryIdentifier = todo ? todoCategoryID : categoryID
         content.userInfo = ["clipID": id.uuidString]
         let trigger = UNCalendarNotificationTrigger(
             dateMatching: math.triggerComponents(anchor: anchor, rule: rule),

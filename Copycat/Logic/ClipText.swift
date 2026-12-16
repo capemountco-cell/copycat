@@ -16,7 +16,7 @@ enum ClipText {
             return firstLine(content) ?? "Link"
         case .image:
             return firstLine(content) ?? "Image"
-        case .text:
+        case .text, .todo:
             return firstLine(content) ?? "Untitled"
         }
     }

@@ -6,8 +6,10 @@ struct HomeView: View {
     static let pasteBarHeight: CGFloat = 89
 
     @Environment(AppModel.self) private var model
-    @Query(filter: #Predicate<Clip> { $0.deletedAt == nil }, sort: \Clip.createdAt, order: .reverse)
+    @Query(filter: #Predicate<Clip> { $0.deletedAt == nil && $0.parentID == nil }, sort: \Clip.createdAt, order: .reverse)
     private var clips: [Clip]
+    @Query(filter: #Predicate<Clip> { $0.deletedAt == nil && $0.parentID != nil })
+    private var steps: [Clip]
     @Query(filter: #Predicate<ClipCategory> { $0.deletedAt == nil }, sort: \ClipCategory.sortOrder)
     private var categories: [ClipCategory]
     @State private var search = ""
@@ -28,8 +30,9 @@ struct HomeView: View {
 
     var body: some View {
         let visible = self.visible
-        let pinned = visible.filter(\.pinned)
-        let recent = visible.filter { !$0.pinned }
+        let todos = visible.filter(\.isTodo).sorted(by: Self.todoOrder)
+        let pinned = visible.filter { $0.pinned && !$0.isTodo }
+        let recent = visible.filter { !$0.pinned && !$0.isTodo }
         let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
 
         List {
@@ -47,12 +50,15 @@ struct HomeView: View {
             } else if searching {
                 section("Results", rows: visible)
             } else {
-                if !pinned.isEmpty { section("Pinned", rows: pinned, pinnedStyle: true) }
+                if !todos.isEmpty { section("To-do", rows: todos, style: .todo) }
+                if !pinned.isEmpty { section("Pinned", rows: pinned, style: .pinned) }
                 if !recent.isEmpty { section("Recent", rows: recent) }
             }
 
             if !visible.isEmpty {
-                Text("Swipe right to highlight · left to delete · hold for colours")
+                Text(visible.allSatisfy(\.isTodo)
+                     ? "Tap the circle when it's done · swipe left to delete"
+                     : "Swipe right to highlight · left to delete · hold for colours")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -113,15 +119,37 @@ struct HomeView: View {
 
     // MARK: Sections
 
+    private enum SectionStyle { case plain, pinned, todo }
+
+    /// To-dos with a time come first, soonest first; then the rest, newest first.
+    static func todoOrder(_ a: Clip, _ b: Clip) -> Bool {
+        switch (a.remindAt, b.remindAt) {
+        case let (x?, y?): return x < y
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: return a.createdAt > b.createdAt
+        }
+    }
+
+    private var stepCounts: [UUID: (done: Int, total: Int)] {
+        var counts: [UUID: (done: Int, total: Int)] = [:]
+        for step in steps {
+            guard let parent = step.parentID else { continue }
+            let current = counts[parent] ?? (0, 0)
+            counts[parent] = (current.done + (step.done ? 1 : 0), current.total + 1)
+        }
+        return counts
+    }
+
     /// A centred small-caps label with a thin line on each side.
     @ViewBuilder
-    private func section(_ title: String, rows: [Clip], pinnedStyle: Bool = false) -> some View {
+    private func section(_ title: String, rows: [Clip], style: SectionStyle = .plain) -> some View {
         HStack(spacing: 12) {
             Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
             Text(title.uppercased())
                 .font(.system(size: 13, weight: .semibold))
                 .tracking(1.2)
-                .foregroundStyle(pinnedStyle ? Palette.pinned : Palette.muted)
+                .foregroundStyle(style == .pinned ? Palette.pinned : style == .todo ? Palette.reminder : Palette.muted)
                 .fixedSize()
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(.isHeader)
@@ -130,8 +158,13 @@ struct HomeView: View {
         .padding(.horizontal, 4)
         .plainRow(top: 22, bottom: 8)
 
+        let counts = stepCounts
         ForEach(rows) { clip in
-            ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
+            if clip.isTodo {
+                TodoRow(todo: clip, steps: counts[clip.id])
+            } else {
+                ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
+            }
         }
     }
 }
@@ -266,6 +299,106 @@ struct ClipRow: View {
     }
 }
 
+/// A to-do on Home: a circle to tick it off, the title, its time and step progress.
+/// Tap the card to open it (steps, Break it down). Swipe left to delete.
+struct TodoRow: View {
+    @Environment(AppModel.self) private var model
+    let todo: Clip
+    let steps: (done: Int, total: Int)?
+    @State private var ticking = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { ticking = true }
+                Task {
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    withAnimation(.snappy(duration: 0.3)) { model.complete(todo) }
+                }
+            } label: {
+                ZStack {
+                    Circle()
+                        .strokeBorder(ticking ? Palette.reminder : Palette.muted, lineWidth: 2)
+                        .background(Circle().fill(ticking ? Palette.reminder : .clear))
+                        .frame(width: 24, height: 24)
+                    if ticking {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(.black)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(ticking)
+            .accessibilityLabel("Mark \(todo.title) completed")
+
+            Button { model.sheet = .todo(todo.id) } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(todo.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(ticking ? Palette.muted : Palette.text)
+                            .strikethrough(ticking, color: Palette.muted)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        let reminder = model.reminderLabel(for: todo)
+                        let progress = steps.flatMap { TodoLogic.progress(done: $0.done, total: $0.total) }
+                        if reminder != nil || progress != nil {
+                            HStack(spacing: 8) {
+                                if let reminder { ReminderBadge(text: reminder).layoutPriority(1) }
+                                if let progress {
+                                    Label(progress, systemImage: "list.bullet")
+                                        .labelStyle(.titleAndIcon)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .font(.system(size: 14))
+                            .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the to-do and its steps")
+        }
+        .padding(.vertical, 10)
+        .padding(.leading, 6)
+        .padding(.trailing, 16)
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Palette.raised)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.06)))
+        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .onAppear { ticking = false }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) { withAnimation { model.delete(todo) } } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .tint(Palette.danger)
+        }
+        .contextMenu {
+            Button { withAnimation { model.complete(todo) } } label: { Label("Completed", systemImage: "checkmark.circle") }
+            Button { model.sheet = .todo(todo.id) } label: { Label("Open", systemImage: "list.bullet") }
+            Button { model.copy(todo) } label: { Label("Copy text", systemImage: "doc.on.doc") }
+            Divider()
+            Button(role: .destructive) { model.delete(todo) } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+}
+
 /// The darker inset inside an open card: the text (up to 8 lines) or dots for a secret.
 struct ClipContentsPanel: View {
     @Environment(AppModel.self) private var model
@@ -279,7 +412,7 @@ struct ClipContentsPanel: View {
         switch clip.kind {
         case .image: return "Image"
         case .link: return "Link"
-        case .text: return ClipText.plural(max(ClipText.lineCount(clip.content), 1), "line")
+        case .text, .todo: return ClipText.plural(max(ClipText.lineCount(clip.content), 1), "line")
         }
     }
 
