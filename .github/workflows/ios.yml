@@ -134,6 +134,6 @@ jobs:
             echo "$B" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["ok"] and len(r["steps"])>=2, r'
             call "$SYNC" "{\"action\":\"delete\",\"deviceId\":\"$ID\",\"deviceSecret\":\"$SECRET\"}"
           else
-            echo "::warning::OPENAI_API_KEY is not set on the copycat-ai function yet; the app falls back to splitting by line."
+            echo "::warning::COPYCAT_OPENAI_KEY is not set on the copycat-ai function yet; the app falls back to splitting by line."
             echo "$C" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("code")=="no_key", r'
           fi

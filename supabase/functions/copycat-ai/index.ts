@@ -1,8 +1,8 @@
 // copycat-ai: "Break it down" and "Brain dump" for Copycat to-dos.
 // Deployed as the `copycat-ai` edge function (verify_jwt off). Each install proves who it is
 // with the same device id + secret it uses for backup. The OpenAI key lives only in the
-// function's secrets (OPENAI_API_KEY) and never reaches the phone.
-// OPENAI_MODEL is optional; it defaults to DEFAULT_MODEL.
+// function's secrets (COPYCAT_OPENAI_KEY) and never reaches the phone.
+// COPYCAT_OPENAI_MODEL is optional; it defaults to DEFAULT_MODEL.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const MAX_TEXT = 4000;
@@ -35,7 +35,7 @@ async function askForList(apiKey: string, system: string, user: string, field: s
     method: "POST",
     headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: Deno.env.get("OPENAI_MODEL") || DEFAULT_MODEL,
+      model: Deno.env.get("COPYCAT_OPENAI_MODEL") || DEFAULT_MODEL,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: {
         type: "json_schema",
@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
     return json(400, { ok: false, error: "Unknown action." });
   }
 
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
+  const apiKey = Deno.env.get("COPYCAT_OPENAI_KEY");
   if (action === "status") return json(200, { ok: true, ready: !!apiKey });
 
   const text = (body.text ?? "").trim();
