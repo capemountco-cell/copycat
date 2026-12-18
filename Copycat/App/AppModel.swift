@@ -420,15 +420,30 @@ final class AppModel {
     // MARK: Categories
 
     func seedCategoriesIfNeeded() {
-        guard let context, !UserDefaults.standard.bool(forKey: "seeded.categories") else { return }
-        let count = (try? context.fetchCount(FetchDescriptor<ClipCategory>())) ?? 0
-        if count == 0 {
-            for (index, item) in ClipCategory.defaults.enumerated() {
-                context.insert(ClipCategory(name: item.0, symbol: item.1, sortOrder: index))
+        guard let context else { return }
+        if !UserDefaults.standard.bool(forKey: "seeded.categories") {
+            let count = (try? context.fetchCount(FetchDescriptor<ClipCategory>())) ?? 0
+            if count == 0 {
+                for (index, item) in ClipCategory.defaults.enumerated() {
+                    context.insert(ClipCategory(name: item.0, symbol: item.1, sortOrder: index))
+                }
+                try? context.save()
             }
-            try? context.save()
+            UserDefaults.standard.set(true, forKey: "seeded.categories")
+            UserDefaults.standard.set(true, forKey: "seeded.categories.v2")
         }
-        UserDefaults.standard.set(true, forKey: "seeded.categories")
+        // Installs from before Apps and Domains existed get them once.
+        guard !UserDefaults.standard.bool(forKey: "seeded.categories.v2") else { return }
+        let all = (try? context.fetch(FetchDescriptor<ClipCategory>())) ?? []
+        let live = all.filter { $0.deletedAt == nil }
+        let names = CategoryPick.missing(ClipCategory.addedLater.map(\.0), existing: live.map(\.name))
+        var order = (all.map(\.sortOrder).max() ?? -1) + 1
+        for (name, symbol) in ClipCategory.addedLater where names.contains(name) {
+            context.insert(ClipCategory(name: name, symbol: symbol, sortOrder: order))
+            order += 1
+        }
+        UserDefaults.standard.set(true, forKey: "seeded.categories.v2")
+        if !names.isEmpty { didChange() }
     }
 
     func addCategory(name: String, symbol: String) {
@@ -442,8 +457,11 @@ final class AppModel {
     func delete(_ category: ClipCategory) {
         guard let context else { return }
         let id = category.id
-        let clips = (try? context.fetch(FetchDescriptor<Clip>(predicate: #Predicate { $0.categoryID == id }))) ?? []
-        for clip in clips { clip.categoryID = nil; clip.touch() }
+        let clips = (try? context.fetch(FetchDescriptor<Clip>())) ?? []
+        for clip in clips where clip.isIn(id) {
+            clip.categoryIDs = clip.categoryIDs.filter { $0 != id }
+            clip.touch()
+        }
         category.deletedAt = .now
         category.updatedAt = .now
         if chip == id { chip = nil }

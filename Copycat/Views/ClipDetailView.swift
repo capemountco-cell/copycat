@@ -94,8 +94,10 @@ struct ClipDetailView: View {
 
     private func metaRow(_ clip: Clip) -> some View {
         FlowLayout(spacing: 8) {
-            if let category = model.category(clip.categoryID), category.deletedAt == nil {
-                pill(category.name)
+            ForEach(clip.categoryIDs, id: \.self) { id in
+                if let category = model.category(id), category.deletedAt == nil {
+                    pill(category.name)
+                }
             }
             ForEach(clip.tags, id: \.self) { pill("#\($0)") }
             Text("Saved \(clip.createdAt.formatted(.relative(presentation: .named)))")

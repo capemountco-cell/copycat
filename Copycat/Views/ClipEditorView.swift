@@ -19,7 +19,7 @@ struct ClipEditorView: View {
     @State private var note = ""
     @State private var title = ""
     @State private var imageData: Data?
-    @State private var categoryID: UUID?
+    @State private var categoryIDs: [UUID] = []
     @State private var tags: [String] = []
     @State private var tagDraft = ""
     @State private var pinned = false
@@ -282,11 +282,18 @@ struct ClipEditorView: View {
 
     private var categoryField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FieldLabel(text: "Category")
+            HStack(spacing: 4) {
+                FieldLabel(text: "Category")
+                Text("· pick any").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            }
             FlowLayout(spacing: 8) {
-                Chip(title: "None", selected: categoryID == nil) { categoryID = nil }
+                Chip(title: "None", selected: categoryIDs.isEmpty) { categoryIDs = [] }
                 ForEach(categories) { category in
-                    Chip(title: category.name, selected: categoryID == category.id) { categoryID = category.id }
+                    Chip(title: category.name, selected: categoryIDs.contains(category.id)) {
+                        withAnimation(.snappy(duration: 0.15)) {
+                            categoryIDs = CategoryPick.toggle(category.id, in: categoryIDs)
+                        }
+                    }
                 }
             }
         }
@@ -389,7 +396,7 @@ struct ClipEditorView: View {
             case .image: note = clip.content; imageData = clip.imageData
             }
             title = clip.customTitle
-            categoryID = clip.categoryID
+            categoryIDs = clip.categoryIDs
             tags = clip.tags
             pinned = clip.pinned
             remindAt = clip.remindAt
@@ -397,7 +404,7 @@ struct ClipEditorView: View {
             repeatRule = clip.repeatRule
             return
         }
-        categoryID = model.chip
+        categoryIDs = model.chip.map { [$0] } ?? []
         if let prefill {
             mode = EditorMode(prefill.kind)
             switch prefill.kind {
@@ -427,7 +434,7 @@ struct ClipEditorView: View {
             clip.content = body
             clip.customTitle = trimmedTitle
             clip.imageData = kind == .image ? imageData : nil
-            clip.categoryID = categoryID
+            clip.categoryIDs = categoryIDs
             clip.tags = tags
             clip.pinned = pinned
             clip.remindAt = reminder
@@ -441,9 +448,10 @@ struct ClipEditorView: View {
             }
         } else {
             let clip = Clip(kind: kind, content: body, customTitle: trimmedTitle,
-                            imageData: kind == .image ? imageData : nil, categoryID: categoryID,
+                            imageData: kind == .image ? imageData : nil, categoryID: categoryIDs.first,
                             tags: tags, pinned: pinned, remindAt: reminder,
                             repeatRule: reminder == nil ? .once : repeatRule)
+            clip.categoryIDs = categoryIDs
             model.insert(clip)
             if reminder != nil {
                 Task { _ = await ReminderScheduler.requestAuthorization(); model.scheduleReminder(for: clip) }

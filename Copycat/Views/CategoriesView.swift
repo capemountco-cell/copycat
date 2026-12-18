@@ -25,7 +25,7 @@ struct CategoriesView: View {
                 remindersRow.plainRow(top: 8, bottom: 8)
 
                 ForEach(categories) { category in
-                    let items = clips.filter { $0.categoryID == category.id }
+                    let items = clips.filter { $0.isIn(category.id) }
                     NavigationLink(value: category.id) {
                         HStack(spacing: 14) {
                             Image(systemName: category.symbol)
@@ -121,7 +121,7 @@ struct CategoryClipsView: View {
 
     var body: some View {
         let category = model.category(categoryID)
-        let items = clips.filter { $0.categoryID == categoryID }
+        let items = clips.filter { $0.isIn(categoryID) }
         List {
             if items.isEmpty {
                 Text("No clips here yet. Pick this category when you save a clip.")
@@ -164,7 +164,7 @@ struct ReminderListView: View {
                     .foregroundStyle(Palette.muted)
                     .plainRow(top: 24, bottom: 0)
             }
-            ForEach(items) { ClipRow(clip: $0, categoryName: $0.categoryID.flatMap { names[$0] }) }
+            ForEach(items) { ClipRow(clip: $0, categoryName: CategoryPick.label($0.categoryIDs.compactMap { names[$0] })) }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

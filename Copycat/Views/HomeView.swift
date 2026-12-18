@@ -22,9 +22,9 @@ struct HomeView: View {
     private var visible: [Clip] {
         let names = self.names
         return clips.filter { clip in
-            if let chip = model.chip, clip.categoryID != chip { return false }
+            if let chip = model.chip, !clip.isIn(chip) { return false }
             return ClipText.matches(query: search, title: clip.title, content: clip.content,
-                                    tags: clip.tags, category: clip.categoryID.flatMap { names[$0] })
+                                    tags: clip.tags, category: clip.categoryIDs.compactMap { names[$0] }.joined(separator: " "))
         }
     }
 
@@ -163,7 +163,7 @@ struct HomeView: View {
             if clip.isTodo {
                 TodoRow(todo: clip, steps: counts[clip.id])
             } else {
-                ClipRow(clip: clip, categoryName: clip.categoryID.flatMap { names[$0] })
+                ClipRow(clip: clip, categoryName: CategoryPick.label(clip.categoryIDs.compactMap { names[$0] }))
             }
         }
     }

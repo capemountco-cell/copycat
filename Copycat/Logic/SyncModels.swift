@@ -19,6 +19,7 @@ struct ClipPayload: Codable, Equatable {
     var parentID: UUID?
     var done: Bool?
     var sortIndex: Int?
+    var categoryIDs: [UUID]?
 }
 
 struct CategoryPayload: Codable, Equatable {

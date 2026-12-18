@@ -52,7 +52,10 @@ final class Clip {
     /// Empty means "use the first line of the content".
     var customTitle: String
     @Attribute(.externalStorage) var imageData: Data?
+    /// The first category, kept for older versions and backups. Use `categoryIDs`.
     var categoryID: UUID?
+    /// Every category the clip is in, as comma-separated UUIDs (empty = none).
+    var categoryIDsRaw: String = ""
     var tags: [String]
     var pinned: Bool
     /// Marked with the highlighter (swipe right).
@@ -95,6 +98,7 @@ final class Clip {
         self.customTitle = customTitle
         self.imageData = imageData
         self.categoryID = categoryID
+        self.categoryIDsRaw = categoryID?.uuidString ?? ""
         self.tags = tags
         self.pinned = pinned
         self.remindAt = remindAt
@@ -108,6 +112,17 @@ final class Clip {
     }
 
     var isTodo: Bool { kind == .todo }
+
+    /// All the clip's categories, in the order they were picked.
+    var categoryIDs: [UUID] {
+        get { CategoryPick.ids(raw: categoryIDsRaw, legacy: categoryID) }
+        set {
+            categoryIDsRaw = CategoryPick.raw(newValue)
+            categoryID = newValue.first
+        }
+    }
+
+    func isIn(_ category: UUID) -> Bool { categoryIDs.contains(category) }
 
     var kind: ClipKind {
         get { ClipKind(rawValue: kindRaw) ?? .text }
@@ -185,11 +200,16 @@ final class ClipCategory {
         "folder", "envelope", "calendar", "person.2", "link", "building.2",
         "star", "briefcase", "banknote", "creditcard", "house", "airplane",
         "cart", "iphone", "lightbulb", "pencil", "music.note", "camera",
-        "key", "heart", "graduationcap", "fork.knife", "car", "doc.text"
+        "key", "heart", "graduationcap", "fork.knife", "car", "doc.text",
+        "square.grid.2x2", "globe"
     ]
 
     static let defaults: [(String, String)] = [
         ("Email", "envelope"), ("Meetings", "calendar"), ("Clients", "person.2"),
-        ("Links", "link"), ("Office", "building.2"), ("Personal", "star")
+        ("Links", "link"), ("Office", "building.2"), ("Personal", "star"),
+        ("Apps", "square.grid.2x2"), ("Domains", "globe")
     ]
+
+    /// Added in a later version; existing installs get these once.
+    static let addedLater: [(String, String)] = [("Apps", "square.grid.2x2"), ("Domains", "globe")]
 }
