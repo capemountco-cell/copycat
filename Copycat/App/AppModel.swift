@@ -247,7 +247,7 @@ final class AppModel {
     }
 
     /// Adds several to-dos at once (from a brain dump). Later ones are a moment older so the list keeps their order.
-    func addTodos(_ titles: [String], remindAt: Date?) {
+    func addTodos(_ titles: [String], remindAt: Date?, rule: RepeatRule = .once) {
         guard let context else { return }
         let base = Date()
         var added = 0
@@ -255,6 +255,7 @@ final class AppModel {
             let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             let todo = Clip(kind: .todo, content: text, remindAt: remindAt,
+                            repeatRule: remindAt == nil ? .once : rule,
                             createdAt: base.addingTimeInterval(-Double(index) * 0.001))
             context.insert(todo)
             added += 1

@@ -63,10 +63,35 @@ struct ReminderMath {
         return at(hour: 9, on: addDays(days, to: date))
     }
 
-    /// The next seven days starting today, for the reminder sheet's day strip.
-    func week(from now: Date) -> [Date] {
-        let start = calendar.startOfDay(for: now)
-        return (0..<7).map { addDays($0, to: start) }
+    // MARK: Month grid
+
+    func startOfMonth(_ date: Date) -> Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
+    }
+
+    func addMonths(_ months: Int, to date: Date) -> Date {
+        calendar.date(byAdding: .month, value: months, to: date) ?? date
+    }
+
+    /// The days of a month in week order, with nil for the empty cells before the 1st.
+    func monthGrid(for month: Date) -> [Date?] {
+        let first = startOfMonth(month)
+        let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 30
+        let blanks = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        return Array(repeating: nil, count: blanks) + (0..<count).map { addDays($0, to: first) }
+    }
+
+    /// "Sun", "Mon"… starting on the calendar's first weekday.
+    func weekdaySymbols() -> [String] {
+        let symbols = calendar.shortStandaloneWeekdaySymbols
+        let start = calendar.firstWeekday - 1
+        return Array(symbols[start...] + symbols[..<start])
+    }
+
+    /// The same hour and minute on another day.
+    func moving(_ date: Date, toDay day: Date) -> Date {
+        let time = calendar.dateComponents([.hour, .minute], from: date)
+        return at(hour: time.hour ?? 9, minute: time.minute ?? 0, on: day)
     }
 
     // MARK: Repeats
@@ -128,5 +153,65 @@ struct ReminderMath {
         guard let anchor, let next = nextOccurrence(anchor: anchor, rule: rule, after: now) else { return nil }
         let base = label(for: next, now: now)
         return rule == .once ? base : "\(base) · \(rule.label)"
+    }
+
+    private func formatted(_ date: Date, _ template: String) -> String {
+        let f = DateFormatter()
+        f.locale = locale
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.setLocalizedDateFormatFromTemplate(template)
+        return f.string(from: date)
+    }
+
+    func monthTitle(_ date: Date) -> String { formatted(date, "MMMMy") }
+
+    /// "Tue, Dec 29", with the year once the date is far enough away to be ambiguous.
+    private func shortDay(_ date: Date, now: Date) -> String {
+        formatted(date, date > addMonths(6, to: now) ? "EEEMMMdy" : "EEEMMMd")
+    }
+
+    /// The Date row: "Today, Dec 23", "Tomorrow, Dec 24", "Tue, Dec 29".
+    func dayLabel(_ date: Date, now: Date) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today, \(formatted(date, "MMMd"))" }
+        if calendar.isDate(date, inSameDayAs: addDays(1, to: now)) { return "Tomorrow, \(formatted(date, "MMMd"))" }
+        return shortDay(date, now: now)
+    }
+
+    private func ordinalDay(_ date: Date) -> String {
+        let day = calendar.component(.day, from: date)
+        let f = NumberFormatter()
+        f.locale = locale
+        f.numberStyle = .ordinal
+        return f.string(from: NSNumber(value: day)) ?? "\(day)"
+    }
+
+    /// The Repeat row, spelled out for the chosen day: "Never", "Every Tuesday", "Monthly on the 29th".
+    func repeatLabel(_ rule: RepeatRule, on date: Date) -> String {
+        switch rule {
+        case .once: return "Never"
+        case .daily: return "Every day"
+        case .weekly: return "Every \(formatted(date, "EEEE"))"
+        case .monthly: return "Monthly on the \(ordinalDay(date))"
+        }
+    }
+
+    /// The sheet's main button: "Remind me today at 8:50 AM", "Remind me every Tue at 2:30 PM".
+    func actionLabel(for date: Date, rule: RepeatRule, now: Date) -> String {
+        let when: String
+        switch rule {
+        case .once:
+            if calendar.isDate(date, inSameDayAs: now) {
+                when = "today"
+            } else if calendar.isDate(date, inSameDayAs: addDays(1, to: now)) {
+                when = "tomorrow"
+            } else {
+                when = shortDay(date, now: now)
+            }
+        case .daily: when = "daily"
+        case .weekly: when = "every \(formatted(date, "EEE"))"
+        case .monthly: when = "monthly on the \(ordinalDay(date))"
+        }
+        return "Remind me \(when) at \(timeString(date))"
     }
 }

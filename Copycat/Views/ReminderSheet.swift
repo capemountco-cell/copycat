@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Pick a day, a time and how often. Amber summary says exactly when it will fire.
+/// Quick picks on top, then one row each for date, time and repeat; a row opens in place.
+/// The button spells out exactly when the reminder will go off.
 struct ReminderSheet: View {
     @Environment(\.dismiss) private var dismiss
     let math = ReminderMath()
@@ -8,191 +9,334 @@ struct ReminderSheet: View {
     var initialRule: RepeatRule
     var onSet: (Date, RepeatRule) -> Void
 
-    @State private var day: Date = Calendar.current.startOfDay(for: .now)
-    @State private var time: Date = .now
-    @State private var timeChoice: String = "18:00"
+    private enum Row { case date, time, repeats }
+
+    @State private var date = Date()
     @State private var rule: RepeatRule = .once
-    @State private var showCalendar = false
+    @State private var month = Date()
+    @State private var openRow: Row?
+    @State private var presets: [ReminderPreset] = []
+    @State private var minuteStep = 5
+    @State private var now = Date()
+    @State private var loaded = false
 
-    private static let presetTimes: [(String, Int, Int)] = [
-        ("9:00", 9, 0), ("12:00", 12, 0), ("15:00", 15, 0), ("18:00", 18, 0), ("20:00", 20, 0)
-    ]
-
-    private var chosenDate: Date {
-        let cal = Calendar.current
-        if timeChoice == "other" {
-            let comps = cal.dateComponents([.hour, .minute], from: time)
-            return math.at(hour: comps.hour ?? 9, minute: comps.minute ?? 0, on: day)
-        }
-        let preset = Self.presetTimes.first { $0.0 == timeChoice } ?? ("18:00", 18, 0)
-        return math.at(hour: preset.1, minute: preset.2, on: day)
-    }
-
-    private var isValid: Bool {
-        math.nextOccurrence(anchor: chosenDate, rule: rule, after: .now) != nil
-    }
-
-    private var summary: String {
-        guard isValid else { return "That time has already passed" }
-        let next = math.nextOccurrence(anchor: chosenDate, rule: rule, after: .now) ?? chosenDate
-        let base = math.label(for: next, now: .now)
-        return rule == .once ? base : "\(base), then \(rule.label.lowercased())"
+    /// A one-off time that is already behind us. Repeating reminders simply go off next time round.
+    private var hasPassed: Bool {
+        math.nextOccurrence(anchor: date, rule: rule, after: now) == nil
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(spacing: 0) {
+            topBar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    quickPicks
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel(text: "Or choose your own")
+                        rows
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+            }
+            footer
+        }
+        .background(Palette.sheet)
+        .onAppear(perform: load)
+    }
+
+    // MARK: Pieces
+
+    private var topBar: some View {
+        ZStack {
+            Text("Remind me")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
             HStack {
                 Button("Cancel") { dismiss() }
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Palette.muted)
                     .frame(minHeight: 44)
                 Spacer()
-                Text("Reminder").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
-                Spacer()
-                Button("Calendar") { showCalendar = true }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(minHeight: 44)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    FieldLabel(text: "Day")
-                    Spacer()
-                    Text(day.formatted(.dateTime.month(.wide).year()))
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
-                }
-                HStack(spacing: 6) {
-                    ForEach(math.week(from: .now), id: \.self) { date in
-                        dayButton(date)
-                    }
-                }
-                if !math.week(from: .now).contains(where: { Calendar.current.isDate($0, inSameDayAs: day) }) {
-                    Text(day.formatted(.dateTime.weekday(.wide).month().day()))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                FieldLabel(text: "Time")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(Self.presetTimes, id: \.0) { preset in
-                        timeButton(id: preset.0,
-                                   title: math.timeString(math.at(hour: preset.1, minute: preset.2, on: .now)))
-                    }
-                    timeButton(id: "other", title: timeChoice == "other" ? math.timeString(time) : "Other…")
-                }
-                if timeChoice == "other" {
-                    DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                        .datePickerStyle(.wheel)
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity, maxHeight: 130)
-                        .clipped()
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                FieldLabel(text: "Repeat")
-                Segmented(options: RepeatRule.allCases.map { ($0, $0.label, nil) }, selection: $rule)
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(spacing: 12) {
-                HStack(spacing: 4) {
-                    Text("You'll be notified").foregroundStyle(Palette.muted)
-                    Text(summary).foregroundStyle(isValid ? Palette.reminder : Palette.muted).fontWeight(.semibold)
-                }
-                .font(.system(size: 14))
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-
-                Button("Set reminder") {
-                    onSet(chosenDate, rule)
-                    dismiss()
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!isValid)
-                .opacity(isValid ? 1 : 0.4)
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-        .background(Palette.sheet)
-        .sheet(isPresented: $showCalendar) {
-            VStack {
-                DatePicker("Day", selection: $day, in: Calendar.current.startOfDay(for: .now)...,
-                           displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .tint(Palette.text)
-                    .padding()
-                Button("Done") { showCalendar = false }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .padding(.horizontal, 20)
-            }
-            .presentationDetents([.medium, .large])
-            .sheetChrome()
-        }
-        .onAppear(perform: load)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
     }
 
-    private func load() {
-        let cal = Calendar.current
-        rule = initialRule
-        guard let initialDate else {
-            // Default: today at 6 PM, or tomorrow if that has passed.
-            let sixToday = math.at(hour: 18, on: .now)
-            day = cal.startOfDay(for: sixToday > .now ? .now : math.addDays(1, to: .now))
-            timeChoice = "18:00"
-            return
-        }
-        day = cal.startOfDay(for: max(initialDate, cal.startOfDay(for: .now)))
-        let comps = cal.dateComponents([.hour, .minute], from: initialDate)
-        if let preset = Self.presetTimes.first(where: { $0.1 == comps.hour && $0.2 == comps.minute }) {
-            timeChoice = preset.0
-        } else {
-            timeChoice = "other"
-            time = initialDate
-        }
-    }
-
-    private func dayButton(_ date: Date) -> some View {
-        let cal = Calendar.current
-        let on = cal.isDate(date, inSameDayAs: day)
-        let isToday = cal.isDateInToday(date)
-        return Button { day = date } label: {
-            VStack(spacing: 3) {
-                Text(isToday ? "Today" : date.formatted(.dateTime.weekday(.abbreviated)))
-                    .font(.system(size: 10, weight: .semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(on ? Color(hex: 0x52525B) : Palette.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(date.formatted(.dateTime.day()))
-                    .font(.system(size: 17, weight: .semibold))
+    private var quickPicks: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            ForEach(presets) { preset in
+                let on = math.calendar.isDate(preset.date, equalTo: date, toGranularity: .minute)
+                Button {
+                    choose(preset.date)
+                    withAnimation(.snappy(duration: 0.25)) { openRow = nil }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(preset.label).font(.system(size: 16, weight: .semibold))
+                        Text(presetTime(preset))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(on ? Color(hex: 0x52525B) : Palette.muted)
+                    }
                     .foregroundStyle(on ? .black : Palette.text)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                    .background(on ? Palette.text : Palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
-            .background(on ? Palette.text : Palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    private func presetTime(_ preset: ReminderPreset) -> String {
+        let time = math.timeString(preset.date)
+        guard !math.calendar.isDate(preset.date, inSameDayAs: now) else { return time }
+        return "\(preset.date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            rowHeader(.date, title: "Date", value: math.dayLabel(date, now: now))
+            if openRow == .date { monthView }
+            divider
+            rowHeader(.time, title: "Time", value: math.timeString(date))
+            if openRow == .time {
+                TimeWheel(date: Binding(get: { date }, set: { choose(math.moving($0, toDay: date)) }), minuteStep: minuteStep)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 200)
+                    .clipped()
+                    .padding(.bottom, 8)
+            }
+            divider
+            rowHeader(.repeats, title: "Repeat", value: math.repeatLabel(rule, on: date))
+            if openRow == .repeats { repeatOptions }
+        }
+        .background(Palette.raised)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, 16)
+    }
+
+    private func rowHeader(_ row: Row, title: String, value: String) -> some View {
+        let open = openRow == row
+        return Button {
+            if row == .date { month = math.startOfMonth(date) }
+            withAnimation(.snappy(duration: 0.25)) { openRow = open ? nil : row }
+        } label: {
+            HStack(spacing: 10) {
+                Text(title).foregroundStyle(Palette.muted)
+                Spacer(minLength: 8)
+                Text(value).fontWeight(.semibold).foregroundStyle(Palette.text)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(.system(size: 16))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityHint(open ? "Closes the choices" : "Shows the choices")
+    }
+
+    // MARK: Date
+
+    private var monthView: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+        let atFirstMonth = month <= math.startOfMonth(now)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text(math.monthTitle(month))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .padding(.leading, 6)
+                Spacer()
+                monthButton("chevron.left", label: "Previous month", by: -1)
+                    .disabled(atFirstMonth)
+                    .opacity(atFirstMonth ? 0.35 : 1)
+                monthButton("chevron.right", label: "Next month", by: 1)
+            }
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(Array(math.weekdaySymbols().enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(minHeight: 22)
+                        .accessibilityHidden(true)
+                }
+            }
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(Array(math.monthGrid(for: month).enumerated()), id: \.offset) { _, day in
+                    if let day { dayButton(day) } else { Color.clear.frame(height: 44) }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+
+    private func monthButton(_ symbol: String, label: String, by step: Int) -> some View {
+        Button { month = math.addMonths(step, to: month) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func dayButton(_ day: Date) -> some View {
+        let on = math.calendar.isDate(day, inSameDayAs: date)
+        let isToday = math.calendar.isDate(day, inSameDayAs: now)
+        let isPast = day < math.calendar.startOfDay(for: now)
+        return Button { choose(math.moving(date, toDay: day)) } label: {
+            Text("\(math.calendar.component(.day, from: day))")
+                .font(.system(size: 16, weight: on || isToday ? .semibold : .regular))
+                .foregroundStyle(on ? .black : (isPast ? Palette.disabledText : Palette.text))
+                .frame(width: 38, height: 38)
+                .background(on ? Palette.text : .clear, in: Circle())
+                .overlay { if isToday && !on { Circle().strokeBorder(Palette.muted, lineWidth: 1.5) } }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isPast)
+        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func timeButton(id: String, title: String) -> some View {
-        let on = timeChoice == id
-        return Button { withAnimation(.snappy(duration: 0.2)) { timeChoice = id } } label: {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(on ? .black : Palette.text)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? Palette.text : Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    // MARK: Repeat
+
+    private var repeatOptions: some View {
+        VStack(spacing: 0) {
+            ForEach(RepeatRule.allCases) { option in
+                let on = option == rule
+                Button {
+                    now = .now
+                    rule = option
+                } label: {
+                    HStack {
+                        Text(math.repeatLabel(option, on: date))
+                        Spacer()
+                        if on { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)) }
+                    }
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.text)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 46)
+                    .background(on ? Palette.track : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        VStack(spacing: 10) {
+            if hasPassed {
+                Text("\(math.timeString(date)) today has already passed.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Palette.body)
+            }
+            Button(action: submit) {
+                Text(hasPassed ? "Use tomorrow instead" : math.actionLabel(for: date, rule: rule, now: now))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 16)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: Actions
+
+    private func choose(_ newDate: Date) {
+        now = .now
+        date = newDate
+    }
+
+    private func submit() {
+        let alreadyWarned = hasPassed
+        now = .now
+        if alreadyWarned {
+            date = math.moving(date, toDay: math.addDays(1, to: now))
+            month = math.startOfMonth(date)
+            return
+        }
+        // The time can pass while the sheet is open; the refreshed `now` then shows the warning.
+        guard !hasPassed else { return }
+        onSet(date, rule)
+        dismiss()
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        now = .now
+        presets = math.presets(now: now)
+        rule = initialRule
+        // A reminder that is over starts fresh, in an hour.
+        let pending = initialDate.flatMap { math.nextOccurrence(anchor: $0, rule: initialRule, after: now) }
+        date = pending ?? presets[0].date
+        month = math.startOfMonth(date)
+        // Five-minute steps, unless the reminder already sits between them.
+        minuteStep = math.calendar.component(.minute, from: date) % 5 == 0 ? 5 : 1
+    }
+}
+
+/// The system time wheel. SwiftUI's DatePicker has no minute interval, so this wraps UIDatePicker.
+private struct TimeWheel: UIViewRepresentable {
+    @Binding var date: Date
+    var minuteStep: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIDatePicker {
+        let picker = UIDatePicker()
+        picker.datePickerMode = .time
+        picker.preferredDatePickerStyle = .wheels
+        picker.minuteInterval = minuteStep
+        picker.date = date
+        picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        picker.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return picker
+    }
+
+    func updateUIView(_ picker: UIDatePicker, context: Context) {
+        context.coordinator.parent = self
+        // Compare by minute so an update never nudges the wheel while it is being turned.
+        if !Calendar.current.isDate(picker.date, equalTo: date, toGranularity: .minute) { picker.date = date }
+    }
+
+    final class Coordinator: NSObject {
+        var parent: TimeWheel
+        init(_ parent: TimeWheel) { self.parent = parent }
+
+        @objc func changed(_ picker: UIDatePicker) { parent.date = picker.date }
     }
 }
