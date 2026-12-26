@@ -201,15 +201,18 @@ final class ClipCategory {
         "star", "briefcase", "banknote", "creditcard", "house", "airplane",
         "cart", "iphone", "lightbulb", "pencil", "music.note", "camera",
         "key", "heart", "graduationcap", "fork.knife", "car", "doc.text",
-        "square.grid.2x2", "globe"
+        "square.grid.2x2", "globe", "paintpalette"
     ]
 
     static let defaults: [(String, String)] = [
         ("Email", "envelope"), ("Meetings", "calendar"), ("Clients", "person.2"),
         ("Links", "link"), ("Office", "building.2"), ("Personal", "star"),
-        ("Apps", "square.grid.2x2"), ("Domains", "globe")
+        ("Apps", "square.grid.2x2"), ("Domains", "globe"), ("Brand", "paintpalette")
     ]
 
     /// Added in a later version; existing installs get these once.
-    static let addedLater: [(String, String)] = [("Apps", "square.grid.2x2"), ("Domains", "globe")]
+    static let addedLater: [(key: String, items: [(String, String)])] = [
+        (key: "seeded.categories.v2", items: [("Apps", "square.grid.2x2"), ("Domains", "globe")]),
+        (key: "seeded.categories.v3", items: [("Brand", "paintpalette")])
+    ]
 }

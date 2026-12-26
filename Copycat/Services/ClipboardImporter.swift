@@ -51,6 +51,11 @@ enum ClipboardImporter {
         return ImportedClip(kind: .text, content: text, imageData: nil)
     }
 
+    /// What New clip → Quick saves: the typed line without stray spaces, as a link if it is one.
+    static func quickClip(text: String) -> ImportedClip? {
+        imported(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// What kind of thing is on the clipboard, without triggering the paste prompt.
     static func pendingKind() -> ClipKind? {
         let board = UIPasteboard.general

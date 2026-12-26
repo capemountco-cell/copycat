@@ -75,10 +75,50 @@ final class ReminderMathTests: XCTestCase {
         XCTAssertNil(math.reminderLabel(anchor: nil, rule: .once, now: saturdayEvening))
     }
 
-    func testWeekStripStartsToday() {
-        let week = math.week(from: saturdayEvening)
-        XCTAssertEqual(week.count, 7)
-        XCTAssertEqual(week.first, date(2026, 12, 12, 0))
-        XCTAssertEqual(week.last, date(2026, 12, 18, 0))
+    func testMonthGridPadsToTheFirstWeekday() {
+        let grid = math.monthGrid(for: saturdayEvening) // 1 Dec 2026 is a Tuesday
+        XCTAssertEqual(grid.count, 33)
+        XCTAssertNil(grid[0])
+        XCTAssertNil(grid[1])
+        XCTAssertEqual(grid[2], date(2026, 12, 1, 0))
+        XCTAssertEqual(grid.last, date(2026, 12, 31, 0))
+        XCTAssertEqual(math.weekdaySymbols().first, "Sun")
+    }
+
+    func testMonthGridFollowsAMondayFirstCalendar() {
+        var monday = calendar
+        monday.firstWeekday = 2
+        let math = ReminderMath(calendar: monday, locale: Locale(identifier: "en_GB"))
+        XCTAssertEqual(math.weekdaySymbols().first, "Mon")
+        XCTAssertEqual(math.monthGrid(for: saturdayEvening).firstIndex(of: date(2026, 12, 1, 0)), 1)
+    }
+
+    func testMovingKeepsTheTime() {
+        XCTAssertEqual(math.moving(date(2026, 12, 12, 8, 50), toDay: date(2026, 12, 29, 0)), date(2026, 12, 29, 8, 50))
+    }
+
+    func testDayLabels() {
+        XCTAssertEqual(math.dayLabel(date(2026, 12, 12, 18), now: saturdayEvening), "Today, Dec 12")
+        XCTAssertEqual(math.dayLabel(date(2026, 12, 13, 9), now: saturdayEvening), "Tomorrow, Dec 13")
+        XCTAssertEqual(math.dayLabel(date(2026, 12, 29, 9), now: saturdayEvening), "Tue, Dec 29")
+        XCTAssertEqual(math.dayLabel(date(2027, 12, 29, 9), now: saturdayEvening), "Wed, Dec 29, 2027")
+    }
+
+    func testRepeatLabels() {
+        let tuesday = date(2026, 12, 29, 14, 30)
+        XCTAssertEqual(math.repeatLabel(.once, on: tuesday), "Never")
+        XCTAssertEqual(math.repeatLabel(.daily, on: tuesday), "Every day")
+        XCTAssertEqual(math.repeatLabel(.weekly, on: tuesday), "Every Tuesday")
+        XCTAssertEqual(math.repeatLabel(.monthly, on: tuesday), "Monthly on the 29th")
+    }
+
+    func testActionLabels() {
+        let tuesday = date(2026, 12, 29, 14, 30)
+        XCTAssertEqual(math.actionLabel(for: date(2026, 12, 12, 18, 50), rule: .once, now: saturdayEvening), "Remind me today at 6:50 PM")
+        XCTAssertEqual(math.actionLabel(for: date(2026, 12, 13, 9), rule: .once, now: saturdayEvening), "Remind me tomorrow at 9:00 AM")
+        XCTAssertEqual(math.actionLabel(for: tuesday, rule: .once, now: saturdayEvening), "Remind me Tue, Dec 29 at 2:30 PM")
+        XCTAssertEqual(math.actionLabel(for: tuesday, rule: .daily, now: saturdayEvening), "Remind me daily at 2:30 PM")
+        XCTAssertEqual(math.actionLabel(for: tuesday, rule: .weekly, now: saturdayEvening), "Remind me every Tue at 2:30 PM")
+        XCTAssertEqual(math.actionLabel(for: tuesday, rule: .monthly, now: saturdayEvening), "Remind me monthly on the 29th at 2:30 PM")
     }
 }

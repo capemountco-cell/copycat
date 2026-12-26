@@ -10,8 +10,8 @@ Native SwiftUI, iOS 17+, black monochrome design:
 
 ## Features
 
-- Save the clipboard with one tap (PasteButton, so there's no "Allow Paste" prompt), or write a text, link or image clip.
-- Search across titles, text, tags and categories; filter by category.
+- Save the clipboard with one tap (PasteButton, so there's no "Allow Paste" prompt), or write a clip. New clip → Quick takes one line, a paste or a photo and saves it in one tap.
+- Search across titles, text, tags and categories; filter by one or more categories.
 - Pin clips to the top. Swipe left to delete, with Undo.
 - Reminders: quick presets or a custom day/time, repeating daily, weekly or monthly. Local notifications with a Copy action.
 - Categories with icons, plus a Reminders view.

@@ -15,6 +15,7 @@ struct ClipEditorView: View {
 
     @State private var mode: EditorMode = .text
     @State private var content = ""
+    @State private var quickText = ""
     @State private var link = ""
     @State private var note = ""
     @State private var title = ""
@@ -38,6 +39,7 @@ struct ClipEditorView: View {
         switch mode {
         case .text: return .text
         case .media: return imageData != nil ? .image : .link
+        case .quick: return .text // Not used: QuickComposer decides from what was typed.
         case .todo: return .todo
         }
     }
@@ -52,15 +54,21 @@ struct ClipEditorView: View {
     }
 
     private var modes: [(EditorMode, String, String?)] {
-        let all: [EditorMode] = editingID == nil ? [.text, .media, .todo] : [.text, .media]
+        let all: [EditorMode] = editingID == nil ? [.text, .quick, .todo] : [.text, .media]
         return all.map { ($0, $0.label, $0.symbol) }
     }
 
     var body: some View {
-        if mode == .todo {
-            TodoComposer(mode: $mode, modes: modes)
-        } else {
-            clipForm
+        Group {
+            switch mode {
+            case .todo: TodoComposer(mode: $mode, modes: modes)
+            case .quick: QuickComposer(mode: $mode, text: $quickText, modes: modes)
+            case .text, .media: clipForm
+            }
+        }
+        .onChange(of: mode) { old, new in
+            // Switching to Text to add a title or category keeps what was typed in Quick.
+            if old == .quick, new == .text, content.isEmpty { content = quickText }
         }
     }
 
@@ -404,7 +412,7 @@ struct ClipEditorView: View {
             repeatRule = clip.repeatRule
             return
         }
-        categoryIDs = model.chip.map { [$0] } ?? []
+        categoryIDs = model.filterIDs
         if let prefill {
             mode = EditorMode(prefill.kind)
             switch prefill.kind {
@@ -461,9 +469,10 @@ struct ClipEditorView: View {
     }
 }
 
-/// The three choices at the top of New clip.
+/// The choices at the top of the editor: Text, Quick and To-do for a new clip,
+/// Text and Media when editing one that already exists.
 enum EditorMode: Hashable {
-    case text, media, todo
+    case text, quick, media, todo
 
     init(_ kind: ClipKind) {
         switch kind {
@@ -476,6 +485,7 @@ enum EditorMode: Hashable {
     var label: String {
         switch self {
         case .text: return "Text"
+        case .quick: return "Quick"
         case .media: return "Media"
         case .todo: return "To-do"
         }
@@ -484,6 +494,7 @@ enum EditorMode: Hashable {
     var symbol: String {
         switch self {
         case .text: return "text.alignleft"
+        case .quick: return "bolt.fill"
         case .media: return "photo.on.rectangle"
         case .todo: return "checklist"
         }

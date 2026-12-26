@@ -55,6 +55,10 @@ final class ClipTextTests: XCTestCase {
         XCTAssertEqual(ClipboardImporter.imported(text: " https://a.com ")?.kind, .link)
         XCTAssertEqual(ClipboardImporter.imported(text: "Hello there")?.kind, .text)
         XCTAssertNil(ClipboardImporter.imported(text: "   "))
+        XCTAssertEqual(ClipboardImporter.quickClip(text: " Gate code 4821 ")?.content, "Gate code 4821")
+        XCTAssertEqual(ClipboardImporter.quickClip(text: "example.com/menu")?.content, "https://example.com/menu")
+        XCTAssertEqual(ClipboardImporter.quickClip(text: "example.com/menu")?.kind, .link)
+        XCTAssertNil(ClipboardImporter.quickClip(text: "  "))
     }
 
     func testDeepLinksRoundTrip() {

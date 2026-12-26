@@ -38,7 +38,8 @@ final class AppModel {
     var tab: AppTab = .clips
     var sheet: AppSheet?
     var toast: Toast?
-    var chip: UUID?          // selected category filter on Home, nil = All
+    /// Category filters picked on Home, in the order they were tapped. Empty = All.
+    var filterIDs: [UUID] = []
     var syncState: SyncState = .idle
     var clipboardKind: ClipKind?
     var copiedID: UUID?
@@ -106,13 +107,16 @@ final class AppModel {
         show(Toast(text: "Copied", style: .copied))
     }
 
-    /// Saves pasted content straight away as a new clip.
-    func save(imported: ImportedClip) {
+    /// Saves pasted or quickly typed content straight away as a new clip.
+    func save(imported: ImportedClip, fromClipboard: Bool = true) {
         guard let context else { return }
-        let clip = Clip(kind: imported.kind, content: imported.content, imageData: imported.imageData, categoryID: chip)
+        let clip = Clip(kind: imported.kind, content: imported.content, imageData: imported.imageData)
+        clip.categoryIDs = filterIDs
         context.insert(clip)
-        ownChangeCount = UIPasteboard.general.changeCount
-        clipboardKind = nil
+        if fromClipboard {
+            ownChangeCount = UIPasteboard.general.changeCount
+            clipboardKind = nil
+        }
         didChange()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         show(Toast(text: "Saved to Clips", style: .saved(clip.id)))
@@ -247,7 +251,7 @@ final class AppModel {
     }
 
     /// Adds several to-dos at once (from a brain dump). Later ones are a moment older so the list keeps their order.
-    func addTodos(_ titles: [String], remindAt: Date?) {
+    func addTodos(_ titles: [String], remindAt: Date?, rule: RepeatRule = .once) {
         guard let context else { return }
         let base = Date()
         var added = 0
@@ -255,6 +259,7 @@ final class AppModel {
             let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             let todo = Clip(kind: .todo, content: text, remindAt: remindAt,
+                            repeatRule: remindAt == nil ? .once : rule,
                             createdAt: base.addingTimeInterval(-Double(index) * 0.001))
             context.insert(todo)
             added += 1
@@ -430,19 +435,21 @@ final class AppModel {
                 try? context.save()
             }
             UserDefaults.standard.set(true, forKey: "seeded.categories")
-            UserDefaults.standard.set(true, forKey: "seeded.categories.v2")
+            for batch in ClipCategory.addedLater { UserDefaults.standard.set(true, forKey: batch.key) }
         }
-        // Installs from before Apps and Domains existed get them once.
-        guard !UserDefaults.standard.bool(forKey: "seeded.categories.v2") else { return }
+        // Older installs get each later batch once, so a category deleted since then stays deleted.
+        let batches = ClipCategory.addedLater.filter { !UserDefaults.standard.bool(forKey: $0.key) }
+        guard !batches.isEmpty else { return }
+        let wanted = batches.flatMap(\.items)
         let all = (try? context.fetch(FetchDescriptor<ClipCategory>())) ?? []
         let live = all.filter { $0.deletedAt == nil }
-        let names = CategoryPick.missing(ClipCategory.addedLater.map(\.0), existing: live.map(\.name))
+        let names = CategoryPick.missing(wanted.map(\.0), existing: live.map(\.name))
         var order = (all.map(\.sortOrder).max() ?? -1) + 1
-        for (name, symbol) in ClipCategory.addedLater where names.contains(name) {
+        for (name, symbol) in wanted where names.contains(name) {
             context.insert(ClipCategory(name: name, symbol: symbol, sortOrder: order))
             order += 1
         }
-        UserDefaults.standard.set(true, forKey: "seeded.categories.v2")
+        for batch in batches { UserDefaults.standard.set(true, forKey: batch.key) }
         if !names.isEmpty { didChange() }
     }
 
@@ -464,7 +471,7 @@ final class AppModel {
         }
         category.deletedAt = .now
         category.updatedAt = .now
-        if chip == id { chip = nil }
+        filterIDs.removeAll { $0 == id }
         didChange()
     }
 
@@ -595,7 +602,7 @@ final class AppModel {
         seedCategoriesIfNeeded()
         CredentialStore.save(.generate())
         sync.resetCursor()
-        chip = nil
+        filterIDs = []
         publishWidgets()
         show(Toast(text: "Everything deleted", style: .message))
     }

@@ -9,15 +9,15 @@ struct TodoComposer: View {
     let modes: [(EditorMode, String, String?)]
 
     private enum Style: Hashable { case one, dump }
-    private enum When: Hashable { case none, preset(String), custom }
 
     @State private var style: Style = .one
     @State private var text = ""
     @State private var dump = ""
     @State private var tasks: [String]?
-    @State private var when: When = .preset("hour")
-    @State private var customDate: Date?
-    @State private var customRule: RepeatRule = .once
+    @State private var remindAt: Date?
+    @State private var rule: RepeatRule = .once
+    /// True once the person has set or removed the time, so switching style leaves it alone.
+    @State private var timeChosen = false
     @State private var showReminder = false
     @State private var working = false
     @State private var message: String?
@@ -25,18 +25,6 @@ struct TodoComposer: View {
     @FocusState private var focus: Field?
 
     private enum Field { case text, dump }
-
-    private var presets: [ReminderPreset] { model.math.presets(now: now) }
-
-    private var remindAt: Date? {
-        switch when {
-        case .none: return nil
-        case .preset(let id): return presets.first { $0.id == id }?.date
-        case .custom: return customDate
-        }
-    }
-
-    private var rule: RepeatRule { when == .custom ? customRule : .once }
 
     private var readyTasks: [String] {
         switch style {
@@ -66,19 +54,20 @@ struct TodoComposer: View {
         .background(Palette.sheet)
         .onAppear {
             now = .now
+            remindAt = defaultTime
             focus = .text
         }
         .onChange(of: style) { _, value in
             focus = value == .one ? .text : .dump
             // A brain dump usually has no single time; one to-do usually does.
-            if value == .dump, case .preset("hour") = when { when = .none }
-            if value == .one, when == .none, customDate == nil { when = .preset("hour") }
+            if !timeChosen { remindAt = value == .one ? defaultTime : nil }
         }
         .sheet(isPresented: $showReminder) {
-            ReminderSheet(initialDate: customDate ?? remindAt, initialRule: customRule) { date, rule in
-                customDate = date
-                customRule = rule
-                when = .custom
+            ReminderSheet(initialDate: remindAt, initialRule: rule) { date, newRule in
+                now = .now
+                remindAt = date
+                rule = newRule
+                timeChosen = true
             }
             .presentationDetents([.large])
             .sheetChrome()
@@ -207,37 +196,66 @@ struct TodoComposer: View {
     private var whenField: some View {
         VStack(alignment: .leading, spacing: 10) {
             FieldLabel(text: style == .dump ? "When · for all of them" : "When")
-            FlowLayout(spacing: 8) {
-                ForEach(presets) { preset in
-                    Chip(title: "\(preset.label) · \(model.math.timeString(preset.date))", selected: when == .preset(preset.id)) {
-                        when = .preset(preset.id)
+            HStack(spacing: 0) {
+                Button {
+                    focus = nil
+                    showReminder = true
+                } label: {
+                    HStack(spacing: 8) {
+                        if let timeLabel {
+                            ReminderBadge(text: timeLabel, size: 16)
+                                .minimumScaleFactor(0.8)
+                        } else {
+                            Label("Add a time", systemImage: "bell")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Palette.text)
+                        }
+                        Spacer(minLength: 8)
+                        if timeLabel == nil {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.muted)
+                                .padding(.trailing, 16)
+                        }
                     }
+                    .padding(.leading, 16)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .contentShape(Rectangle())
                 }
-                if let customDate {
-                    Chip(title: model.math.label(for: customDate, now: now), selected: when == .custom) { when = .custom }
+                .buttonStyle(.plain)
+                .accessibilityHint(timeLabel == nil ? "Choose when to be reminded" : "Change the reminder time")
+                if timeLabel != nil {
+                    Button {
+                        remindAt = nil
+                        rule = .once
+                        timeChosen = true
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 52, height: 56)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove the time")
                 }
-                Chip(title: "No time", selected: when == .none) { when = .none }
             }
-            Button { showReminder = true } label: {
-                Label("Pick a day and time…", systemImage: "calendar")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text(footnote)
                 .font(.system(size: 13))
-                .foregroundStyle(remindAt == nil ? Palette.muted : Palette.reminder)
+                .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
+    /// One to-do starts with a reminder in an hour.
+    private var defaultTime: Date? { model.math.presets(now: now).first?.date }
+
+    private var timeLabel: String? { model.math.reminderLabel(anchor: remindAt, rule: rule, now: now) }
+
     private var footnote: String {
-        guard let remindAt, let label = model.math.reminderLabel(anchor: remindAt, rule: rule, now: now) else {
-            return "No reminder. It stays on your list until you tick it off."
-        }
-        if rule == .once { return "You'll be reminded \(label). It leaves your list after that." }
-        return "You'll be reminded \(label). It stays until you tick it off."
+        guard timeLabel != nil else { return "Without a time, it stays on your list until you tick it off." }
+        return rule == .once ? "It leaves your list after that." : "It stays on your list until you tick it off."
     }
 
     // MARK: Actions
@@ -265,7 +283,7 @@ struct TodoComposer: View {
         if items.count == 1 {
             model.addTodo(items[0], remindAt: remindAt, rule: rule)
         } else {
-            model.addTodos(items, remindAt: remindAt)
+            model.addTodos(items, remindAt: remindAt, rule: rule)
         }
         dismiss()
     }
