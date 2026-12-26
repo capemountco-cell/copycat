@@ -412,7 +412,7 @@ struct ClipEditorView: View {
             repeatRule = clip.repeatRule
             return
         }
-        categoryIDs = model.chip.map { [$0] } ?? []
+        categoryIDs = model.filterIDs
         if let prefill {
             mode = EditorMode(prefill.kind)
             switch prefill.kind {

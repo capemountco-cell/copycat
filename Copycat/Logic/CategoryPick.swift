@@ -21,6 +21,11 @@ enum CategoryPick {
         ids.contains(id) ? ids.filter { $0 != id } : ids + [id]
     }
 
+    /// The filter on Clips: nothing picked shows everything, otherwise a clip in any picked category shows.
+    static func shows(_ clipCategories: [UUID], filter: Set<UUID>) -> Bool {
+        filter.isEmpty || clipCategories.contains(where: filter.contains)
+    }
+
     /// What a row shows: "Email", "Email, Clients", or "Email +2" for three or more.
     static func label(_ names: [String]) -> String? {
         switch names.count {

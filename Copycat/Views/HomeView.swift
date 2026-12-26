@@ -19,10 +19,16 @@ struct HomeView: View {
         Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
     }
 
+    /// Picked categories that still exist; one deleted on another phone no longer hides everything.
+    private var activeFilter: Set<UUID> {
+        Set(model.filterIDs).intersection(categories.map(\.id))
+    }
+
     private var visible: [Clip] {
         let names = self.names
+        let filter = activeFilter
         return clips.filter { clip in
-            if let chip = model.chip, !clip.isIn(chip) { return false }
+            guard CategoryPick.shows(clip.categoryIDs, filter: filter) else { return false }
             return ClipText.matches(query: search, title: clip.title, content: clip.content,
                                     tags: clip.tags, category: clip.categoryIDs.compactMap { names[$0] }.joined(separator: " "))
         }
@@ -42,7 +48,7 @@ struct HomeView: View {
             if clips.isEmpty {
                 EmptyClipsView().plainRow(top: 32, bottom: 0)
             } else if visible.isEmpty {
-                Text(searching ? "No clips match “\(search)”." : "No clips in this category yet.")
+                Text(searching ? "No clips match “\(search)”." : (activeFilter.count > 1 ? "No clips in these categories yet." : "No clips in this category yet."))
                     .font(.system(size: 15))
                     .foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -102,10 +108,10 @@ struct HomeView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    Chip(title: "All", selected: model.chip == nil) { model.chip = nil }
+                    Chip(title: "All", selected: activeFilter.isEmpty) { model.filterIDs = [] }
                     ForEach(categories) { category in
-                        Chip(title: category.name, selected: model.chip == category.id) {
-                            model.chip = model.chip == category.id ? nil : category.id
+                        Chip(title: category.name, selected: activeFilter.contains(category.id)) {
+                            model.filterIDs = CategoryPick.toggle(category.id, in: model.filterIDs)
                         }
                     }
                 }

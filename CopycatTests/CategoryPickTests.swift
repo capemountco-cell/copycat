@@ -34,6 +34,20 @@ final class CategoryPickTests: XCTestCase {
         XCTAssertTrue(ClipCategory.defaults.map(\.0).contains("Domains"))
     }
 
+    func testFilterShowsClipsInAnyPickedCategory() {
+        XCTAssertTrue(CategoryPick.shows([], filter: []), "All")
+        XCTAssertTrue(CategoryPick.shows([a], filter: [a, b]))
+        XCTAssertTrue(CategoryPick.shows([b, c], filter: [a, b]))
+        XCTAssertFalse(CategoryPick.shows([c], filter: [a, b]))
+        XCTAssertFalse(CategoryPick.shows([], filter: [a]))
+    }
+
+    func testBrandIsADefaultAndReachesOlderInstalls() {
+        XCTAssertTrue(ClipCategory.defaults.map(\.0).contains("Brand"))
+        XCTAssertEqual(ClipCategory.addedLater.last?.items.map(\.0), ["Brand"])
+        XCTAssertEqual(Set(ClipCategory.addedLater.map(\.key)).count, ClipCategory.addedLater.count)
+    }
+
     func testClipKeepsFirstCategoryForOlderVersions() {
         let clip = Clip(kind: .text, content: "x")
         clip.categoryIDs = [b, a]
