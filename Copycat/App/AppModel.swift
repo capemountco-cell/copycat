@@ -106,13 +106,15 @@ final class AppModel {
         show(Toast(text: "Copied", style: .copied))
     }
 
-    /// Saves pasted content straight away as a new clip.
-    func save(imported: ImportedClip) {
+    /// Saves pasted or quickly typed content straight away as a new clip.
+    func save(imported: ImportedClip, fromClipboard: Bool = true) {
         guard let context else { return }
         let clip = Clip(kind: imported.kind, content: imported.content, imageData: imported.imageData, categoryID: chip)
         context.insert(clip)
-        ownChangeCount = UIPasteboard.general.changeCount
-        clipboardKind = nil
+        if fromClipboard {
+            ownChangeCount = UIPasteboard.general.changeCount
+            clipboardKind = nil
+        }
         didChange()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         show(Toast(text: "Saved to Clips", style: .saved(clip.id)))
